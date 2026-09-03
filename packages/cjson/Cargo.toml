@@ -13,6 +13,9 @@ const-itoa = { version = "0.1.0" }
 const-ryu = { version = "0.1.0" }
 cjson-proc-macro = { version = "0.1.0", path = "../cjson-proc-macro", optional = true }
 either = { version = "1.15.0", default-features = false, optional = true }
+serde = { version = "1", optional = true, default-features = false, features = [
+    "derive",
+] }
 
 [features]
 default = ["std", "default_no_std"]
@@ -23,7 +26,7 @@ stable_all = ["std", "stable_all_no_std"]
 # Enable all features for rust stable channel excluding `std`
 stable_all_no_std = ["default_no_std", "proc-macro", "either"]
 
-alloc = []
+alloc = ["serde?/alloc"]
 std = ["alloc"]
 
 # # Default Enabled Features

@@ -112,3 +112,6 @@ pub mod __private;
 
 #[cfg(feature = "proc-macro")]
 pub mod proc_macro;
+
+#[cfg(feature = "serde")]
+mod serde;
