@@ -91,10 +91,24 @@ impl Finite<f32> {
 
 mod float;
 
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(
+    feature = "serde",
+    serde(from = "serde_empty::EmptyArray", into = "serde_empty::EmptyArray")
+)]
 #[derive(Debug, Clone, Copy)]
 pub struct EmptyArray;
+
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(
+    feature = "serde",
+    serde(from = "serde_empty::EmptyObject", into = "serde_empty::EmptyObject")
+)]
 #[derive(Debug, Clone, Copy)]
 pub struct EmptyObject;
+
+#[cfg(feature = "serde")]
+mod serde_empty;
 
 impl IntoJson for EmptyArray {
     type JsonKind = json_kinds::Array;
