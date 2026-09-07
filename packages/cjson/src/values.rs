@@ -13,6 +13,7 @@ mod never;
 mod option;
 
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(untagged))]
 #[derive(Debug, Clone, Copy)]
 pub enum Either<A, B> {
     A(A),
@@ -20,6 +21,8 @@ pub enum Either<A, B> {
 }
 
 mod either;
+#[cfg(feature = "either")]
+mod extern_either;
 
 #[derive(Debug, Clone, Copy)]
 pub struct Null;
