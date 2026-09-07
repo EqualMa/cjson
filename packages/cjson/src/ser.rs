@@ -21,7 +21,6 @@ pub mod iter_text_chunk;
 pub mod open_close;
 pub mod texts;
 pub mod traits;
-pub mod values;
 
 pub mod exts;
 
