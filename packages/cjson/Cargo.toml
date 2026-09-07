@@ -36,6 +36,8 @@ itoa = ["dep:itoa"]
 proc-macro = ["dep:cjson-proc-macro"]
 either = ["dep:either"]
 
+serde = ["dep:serde", "either?/serde"]
+
 # # Features for nightly rust
 # This enables #[feature = "write_all_vectored"]
 write_all_vectored = []

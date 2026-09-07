@@ -4,6 +4,7 @@ use crate::ser::{
     IntoJson, IntoJsonKeyColonValue, ToJsonByCopyIntoJson, helpers::json_fns, json_kinds,
 };
 
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy)]
 pub enum Never {}
 
@@ -11,6 +12,7 @@ mod never;
 
 mod option;
 
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy)]
 pub enum Either<A, B> {
     A(A),
@@ -98,8 +100,11 @@ pub struct ChainObject<A, B>(pub A, pub B);
 
 mod chain;
 
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy)]
 pub struct ArrayOfIter<I: IntoIterator<Item: IntoJson>>(pub I);
+
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy)]
 pub struct ObjectOfIter<I: IntoIterator<Item: IntoJsonKeyColonValue>>(pub I);
 
