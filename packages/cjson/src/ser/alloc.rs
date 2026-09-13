@@ -43,4 +43,17 @@ impl_many!({
         });
         const IS_CHAINABLE_AND_ALWAYS_EMPTY: bool = T::IS_CHAINABLE_AND_ALWAYS_EMPTY;
     }
+
+    impl<T: ?Sized + ToJson> IntoJson for POINTER<T> {
+        type JsonKind = T::ToJsonKind;
+        json_fns!({
+            json_provide_into::json_provide_into_try::json_provide_into_async_try::JsonKind;
+            use trait_mod;
+            async |self, w| {
+                use trait_mod::{XHelpers, await_};
+                await_!(<T as XHelpers>::json_provide_to_x(&self, w))
+            }
+        });
+        const IS_CHAINABLE_AND_ALWAYS_EMPTY: bool = T::IS_CHAINABLE_AND_ALWAYS_EMPTY;
+    }
 });
