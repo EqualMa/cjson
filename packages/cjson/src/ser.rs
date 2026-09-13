@@ -83,6 +83,7 @@ pub trait ToJson {
 pub trait ToJsonByCopyIntoJson: Copy + IntoJson {}
 
 mod into_json_key_colon_value;
+pub trait ToJsonKeyColonValue: into_json_key_colon_value::sealed::ToJsonKeyColonValue {}
 pub trait IntoJsonKeyColonValue: into_json_key_colon_value::Sealed {}
 
 impl<T: ?Sized + ToJson> IntoJson for &T {
