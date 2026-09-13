@@ -6,6 +6,8 @@ use crate::{
     ser::texts,
 };
 
+use ::const_zmij as const_ryu;
+
 use super::Finite;
 
 const SIZE: usize = core::mem::size_of::<const_ryu::Buffer>();

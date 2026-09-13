@@ -8,9 +8,9 @@ arrayvec = { version = "0.7.6", default-features = false }
 itoa = { version = "1.0.15", optional = true }
 polonius-the-crab = "0.4.2"
 ref-cast = "1.0.25"
-ryu = "1.0.20"
+zmij = "1"
 const-itoa = { version = "0.1.0" }
-const-ryu = { version = "0.1.0" }
+const-zmij = { version = "0.1.0" }
 cjson-proc-macro = { version = "0.1.0", path = "../cjson-proc-macro", optional = true }
 either = { version = "1.15.0", default-features = false, optional = true }
 serde = { version = "1", optional = true, default-features = false, features = [
