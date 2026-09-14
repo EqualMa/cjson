@@ -4,6 +4,8 @@ use crate::ser::{
     IntoJson, IntoJsonKeyColonValue, ToJsonByCopyIntoJson, helpers::json_fns, json_kinds,
 };
 
+pub use maybe_finite::MaybeFinite;
+
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy)]
 pub enum Never {}
@@ -78,7 +80,9 @@ impl<T: ?Sized> Number<T> {
 mod number;
 
 #[derive(Debug, Clone, Copy)]
-pub struct Finite<T>(T);
+pub struct Finite<T: MaybeFinite>(T);
+
+mod maybe_finite;
 
 impl Finite<f64> {
     pub const fn new_f64(v: f64) -> Option<Self> {
