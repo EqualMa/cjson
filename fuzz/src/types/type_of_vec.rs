@@ -1,0 +1,121 @@
+use arbitrary::Arbitrary;
+use typed_quote::{IntoTokens, quote, tokens::IterTokens};
+
+use crate::{
+    program::ProgramContext,
+    types::{Type, TypeNonGeneric, TypeNonGenericIntoType},
+    values::{Value, ValueNotFromInput, ValueTopLevelMaybeFromInput},
+};
+
+use super::TypeOfVec;
+
+impl<T: Type> Type for TypeOfVec<T> {
+    type NonGeneric = TypeOfVec<T::NonGeneric>;
+    type ValueMaybeFromInput = ValueTopLevelMaybeFromInput<ValueOfVec<T::ValueMaybeFromInput>>;
+    fn type_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, T> + IntoTokens {
+        let ty_item = self.0.type_to_program(ctx);
+        quote!(Vec<#ty_item>)
+    }
+    fn get_concrete_type_in<'a>(
+        &'a self,
+        cts: &'a crate::program::ConcreteTypes,
+    ) -> std::borrow::Cow<'a, Self::NonGeneric> {
+        let ty_item = self.0.get_concrete_type_in(cts).into_owned();
+        std::borrow::Cow::Owned(TypeOfVec(ty_item))
+    }
+}
+
+impl<T: TypeNonGeneric> TypeNonGeneric for TypeOfVec<T> {
+    type ValueNotFromInput = ValueOfVec<T::ValueNotFromInput>;
+
+    fn type_non_generic_to_into_tokens(&self) -> impl IntoTokens {
+        let ty_item = self.0.type_non_generic_to_into_tokens();
+        quote!(Vec<#ty_item>)
+    }
+}
+
+impl<TS: TypeNonGenericIntoType<TT>, TT: Type<NonGeneric = TS>>
+    TypeNonGenericIntoType<TypeOfVec<TT>> for TypeOfVec<TS>
+{
+    fn type_non_generic_into_type(self) -> TypeOfVec<TT> {
+        TypeOfVec(self.0.type_non_generic_into_type())
+    }
+}
+
+#[derive(Debug, Clone, Arbitrary)]
+#[arbitrary(bound = "V: Value")]
+pub(crate) struct ValueOfVec<V: Value> {
+    ty_item: V::Type,
+    values: Vec<V>,
+}
+
+impl<V: Value> Value for ValueOfVec<V> {
+    type Type = TypeOfVec<V::Type>;
+
+    fn ty(&self) -> Self::Type {
+        TypeOfVec(self.ty_item.clone())
+    }
+
+    fn arbitrary_value_of_type(
+        TypeOfVec(ty_item): &Self::Type,
+        u: &mut arbitrary::Unstructured<'_>,
+    ) -> arbitrary::Result<Self> {
+        Ok(Self {
+            ty_item: ty_item.clone(),
+            values: std::iter::from_fn(|| {
+                if u.arbitrary::<bool>().unwrap_or(false) {
+                    Some(V::arbitrary_value_of_type(ty_item, u))
+                } else {
+                    None
+                }
+            })
+            .collect::<arbitrary::Result<Vec<_>>>()?,
+        })
+    }
+
+    fn value_to_serde(&self, ctx: &mut ProgramContext) -> impl use<'_, V> + IntoTokens {
+        self.to_code(ctx, V::value_to_serde)
+    }
+
+    fn value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, V> + IntoTokens {
+        self.to_code(ctx, V::value_to_program)
+    }
+}
+
+impl<V: Value> ValueOfVec<V> {
+    fn to_code<'a, TS: IntoTokens>(
+        &'a self,
+        ctx: &mut ProgramContext,
+        mut map_val: impl FnMut(&'a V, &mut ProgramContext) -> TS,
+    ) -> proc_macro2::TokenStream {
+        if self.values.is_empty() {
+            let ty_item = self.ty_item.type_to_program(ctx);
+            quote!(Vec::<#ty_item>::new()).into_token_stream2()
+        } else {
+            let values = IterTokens(self.values.iter().map(|v| {
+                let v = map_val(v, ctx);
+                quote!(#v ,)
+            }))
+            .into_token_stream2();
+            quote!(vec![#values]).into_token_stream2()
+        }
+    }
+}
+
+impl<V: ValueNotFromInput> ValueNotFromInput for ValueOfVec<V> {
+    fn is_unreachable(&self) -> bool {
+        self.values.iter().any(V::is_unreachable)
+    }
+    fn value_not_from_input_to_into_tokens(&self) -> impl IntoTokens {
+        if self.values.is_empty() {
+            let ty_item = self.ty_item.type_non_generic_to_into_tokens();
+            quote!(Vec::<#ty_item>::new()).into_token_stream2()
+        } else {
+            let values = IterTokens(self.values.iter().map(|v| {
+                let v = v.value_not_from_input_to_into_tokens();
+                quote!(#v ,)
+            }));
+            quote!(vec![#values]).into_token_stream2()
+        }
+    }
+}

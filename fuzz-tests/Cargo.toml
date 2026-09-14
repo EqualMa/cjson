@@ -1,0 +1,15 @@
+[package]
+name = "fuzz-tests"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+cjson = { path = "../packages/cjson", features = ["serde", "either"] }
+serde_core = "1.0.229"
+serde = { version = "1", features = ["rc"] }
+serde_json = { version = "1", features = [
+    "arbitrary_precision",
+    "preserve_order",
+] }
+either = { version = "1", features = ["serde"] }
