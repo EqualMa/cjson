@@ -79,6 +79,8 @@ impl<T: ?Sized> Number<T> {
 
 mod number;
 
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[cfg_attr(feature = "serde", serde(transparent))]
 #[derive(Debug, Clone, Copy)]
 pub struct Finite<T: MaybeFinite>(T);
 
@@ -156,7 +158,6 @@ mod chain;
 #[derive(Debug, Clone, Copy)]
 pub struct ArrayOfIter<I: IntoIterator<Item: IntoJson>>(pub I);
 
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy)]
 pub struct ObjectOfIter<I: IntoIterator<Item: IntoJsonKeyColonValue>>(pub I);
 

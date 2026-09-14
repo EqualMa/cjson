@@ -1,8 +1,11 @@
 use core::fmt;
 
-use serde::{Deserialize, Serialize, Serializer, de::Visitor};
+use serde::{
+    Deserialize, Serialize, Serializer,
+    de::{self, Visitor},
+};
 
-use crate::values::Null;
+use crate::values::{False, Finite, MaybeFinite, Null, True};
 
 impl Serialize for Null {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
@@ -39,6 +42,63 @@ impl<'a> Deserialize<'a> for Null {
         }
 
         deserializer.deserialize_any(ValueVisitor)
+    }
+}
+
+impl Serialize for False {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        serializer.serialize_bool(false)
+    }
+}
+
+impl Serialize for True {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        serializer.serialize_bool(true)
+    }
+}
+
+impl<'de> Deserialize<'de> for False {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        bool::deserialize(deserializer).and_then(|v| {
+            if v {
+                Err(de::Error::custom("expect False"))
+            } else {
+                Ok(Self)
+            }
+        })
+    }
+}
+
+impl<'de> Deserialize<'de> for True {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        bool::deserialize(deserializer).and_then(|v| {
+            if v {
+                Ok(Self)
+            } else {
+                Err(de::Error::custom("expect True"))
+            }
+        })
+    }
+}
+
+impl<'de, T: Deserialize<'de> + MaybeFinite + fmt::Debug> Deserialize<'de> for Finite<T> {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: de::Deserializer<'de>,
+    {
+        T::deserialize(deserializer).and_then(|v| T::try_into_finite(v).map_err(de::Error::custom))
     }
 }
 
@@ -94,3 +154,5 @@ impl<A: Serialize, B: Serialize> Serialize for crate::values::ChainString<A, B> 
         serializer.collect_str(&self::chain_string::SerChainString(self))
     }
 }
+
+mod object_of_iter;
