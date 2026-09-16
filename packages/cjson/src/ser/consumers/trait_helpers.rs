@@ -137,6 +137,7 @@ define!({
             },
         ];
 
+        #[inline(always)]
         fn x_write_into<W: ?Sized + CONSUME_TEXT_CHUNK>(self, w: &mut W) -> Output![(), W]
         where
             Self: crate::ser::traits::IntoTextChunks + Sized,
@@ -149,6 +150,7 @@ define!({
             )
         }
 
+        #[inline(always)]
         fn x_consume_text_chunk(&mut self, chunk: &str) -> Output![(), Self]
         where
             Self: CONSUME_TEXT_CHUNK,
@@ -160,6 +162,7 @@ define!({
             )
         }
 
+        #[inline(always)]
         fn x_consume_2_text_chunks(&mut self, chunk1: &str, chunk2: &str) -> Output![(), Self]
         where
             Self: CONSUME_TEXT_CHUNK,
@@ -171,6 +174,7 @@ define!({
             )
         }
 
+        #[inline(always)]
         fn as_mut_x_consume_text_chunk(
             &mut self,
         ) -> select! {
@@ -188,6 +192,7 @@ define!({
             )
         }
 
+        #[inline(always)]
         fn json_provide_into_x<
             W: CONSUME_JSON<ConsumeJsonKind: JsonKind<Contains<Self::JsonKind> = ()>>,
         >(
@@ -204,6 +209,7 @@ define!({
             )
         }
 
+        #[inline(always)]
         fn json_provide_to_x<
             W: CONSUME_JSON<ConsumeJsonKind: JsonKind<Contains<Self::ToJsonKind> = ()>>,
         >(
