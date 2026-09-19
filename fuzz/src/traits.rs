@@ -10,7 +10,7 @@ use crate::{
     types::{
         CJsonArrayOfIter, CJsonChainArray, CJsonChainObject, CJsonChainString, CJsonEither,
         CJsonEmptyArray, CJsonEmptyObject, CJsonObjectOfIter, CJsonTuple, ExternEither,
-        FiniteFloat, ImplTrait, Int, JsonLiteral, Tuple, Type, TypeNonGeneric,
+        FiniteFloat, Float, ImplTrait, Int, JsonLiteral, Tuple, Type, TypeNonGeneric,
         TypeNonGenericIntoType, TypeOfArc, TypeOfArray, TypeOfBox, TypeOfOption, TypeOfRc,
         TypeOfRef, TypeOfSlice, TypeOfStr, TypeOfString, TypeOfVec,
     },
@@ -398,6 +398,7 @@ define!({
         CJsonNever(NeverType<CJsonNever>),
         Bool(<bool as Value>::Type),
         Int(Int),
+        Float(Float),
         FiniteFloat(FiniteFloat),
         EmptyArray(CJsonEmptyArray),
         EmptyObject(CJsonEmptyObject),

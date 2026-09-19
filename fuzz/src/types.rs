@@ -242,6 +242,13 @@ define_union_of_raw_types!(
     }
 );
 
+define_union_of_raw_types!(
+    pub(crate) enum Float {
+        F32(f32),
+        F64(f64),
+    }
+);
+
 macro_rules! define_union_of_non_generic_types {
     (
         $vis:vis enum $UnionOfNonGenericTypes:ident { $(
@@ -576,6 +583,8 @@ impl_raw_types!(
     u64 = u64_suffixed,
     usize = usize_suffixed,
     u128 = u128_suffixed,
+    f32 = f32_suffixed,
+    f64 = f64_suffixed,
 );
 
 #[derive(Debug, Clone, Copy, Arbitrary)]
