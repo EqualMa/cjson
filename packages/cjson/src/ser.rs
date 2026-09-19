@@ -89,6 +89,7 @@ pub trait IntoJsonKeyColonValue: into_json_key_colon_value::Sealed {}
 impl<T: ?Sized + ToJson> IntoJson for &T {
     type JsonKind = T::ToJsonKind;
 
+    #[inline(always)]
     fn json_provide_into<
         W: ConsumeJson<ConsumeJsonKind: JsonKind<Contains<Self::JsonKind> = ()>>,
     >(
@@ -97,6 +98,7 @@ impl<T: ?Sized + ToJson> IntoJson for &T {
     ) -> Consumed<Self::JsonKind, W> {
         T::json_provide_to(self, w)
     }
+    #[inline(always)]
     fn json_provide_into_try<
         W: TryConsumeJson<ConsumeJsonKind: JsonKind<Contains<Self::JsonKind> = ()>>,
     >(
@@ -105,6 +107,7 @@ impl<T: ?Sized + ToJson> IntoJson for &T {
     ) -> Result<Consumed<Self::JsonKind, W>, <W::Writer as TryConsumeTextChunk>::Err> {
         T::json_provide_to_try(self, w)
     }
+    #[inline(always)]
     fn json_provide_into_async_try<
         W: AsyncTryConsumeJson<ConsumeJsonKind: JsonKind<Contains<Self::JsonKind> = ()>>,
     >(
