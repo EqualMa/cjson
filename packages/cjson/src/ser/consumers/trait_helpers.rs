@@ -94,7 +94,7 @@ define!({
 
     use trait_mod::{
         CONSUME_JSON, CONSUME_TEXT_CHUNK, Output, await_, await_try, de_async, de_async_move,
-        last_expr, select, select_expr, select_method, select_type,
+        define_async_fn, last_expr, select, select_expr, select_method, select_type,
     };
 
     pub(crate) trait XHelpers {
@@ -341,7 +341,8 @@ define!({
             )
         }
 
-        de_async!(
+        define_async_fn!(
+            #[inline]
             async fn x_map_ref_1<U, A1>(
                 self,
                 arg: A1,

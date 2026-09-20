@@ -1,5 +1,6 @@
 macro_rules! json_fns {
     ({
+        $(#$attr:tt)*
         $json_provide_into:ident::
         $json_provide_into_try:ident::
         $json_provide_into_async_try:ident::
@@ -7,6 +8,7 @@ macro_rules! json_fns {
         $($rest:tt)*
     }) => {
         crate::ser::helpers::json_fns! { match_use {
+            {$(#$attr)*}
             $json_provide_into
             $json_provide_into_try
             $json_provide_into_async_try
@@ -64,6 +66,7 @@ macro_rules! json_fns {
     (
         @{
             {
+                {$($attr:tt)*}
                 $json_provide_into:ident
                 $json_provide_into_try:ident
                 $json_provide_into_async_try:ident
@@ -76,6 +79,7 @@ macro_rules! json_fns {
             |$(&$($self_lt:lifetime)?)? $self1:ident $($self2:ident)?, $w:pat_param $(,)?| $imp:expr
         }
     ) => {
+        $($attr)*
         fn $json_provide_into<
             W: crate::ser::ConsumeJson<
                     ConsumeJsonKind: crate::ser::json_kinds::JsonKind<
@@ -90,6 +94,7 @@ macro_rules! json_fns {
             $imp
         }
 
+        $($attr)*
         fn $json_provide_into_try<
             W: crate::ser::TryConsumeJson<
                     ConsumeJsonKind: crate::ser::json_kinds::JsonKind<
@@ -107,6 +112,7 @@ macro_rules! json_fns {
             $imp
         }
 
+        $($attr)*
         $($async)? fn $json_provide_into_async_try<
             W: crate::ser::AsyncTryConsumeJson<
                     ConsumeJsonKind: crate::ser::json_kinds::JsonKind<

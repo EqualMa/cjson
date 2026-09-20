@@ -61,11 +61,21 @@ pub mod base {
         (async move $($rest:tt)*) => { $($rest)* };
     }
 
+    macro_rules! define_async_fn {
+        (
+            $(#$attr:tt)*
+            $vis:vis async $($rest:tt)*
+        ) => {
+            $(#$attr)*
+            $vis $($rest)*
+        };
+    }
+
     pub(crate) use {
-        Output, Output as AwaitedOutput, de_async, de_async_move, last_expr as only_expr, select,
-        select_expr, select_method, select_type, verbatim as await_, verbatim as async_block,
-        verbatim as async_move_block, verbatim as last_expr, verbatim as await_try,
-        verbatim as never_future, verbatim as async_,
+        Output, Output as AwaitedOutput, de_async, de_async_move, define_async_fn,
+        last_expr as only_expr, select, select_expr, select_method, select_type,
+        verbatim as await_, verbatim as async_block, verbatim as async_move_block,
+        verbatim as last_expr, verbatim as await_try, verbatim as never_future, verbatim as async_,
     };
 }
 pub mod try_ {
@@ -134,7 +144,8 @@ pub mod try_ {
     }
 
     pub(crate) use super::base::{
-        async_, async_block, async_move_block, await_, de_async, de_async_move, never_future,
+        async_, async_block, async_move_block, await_, de_async, de_async_move, define_async_fn,
+        never_future,
     };
     pub(crate) use {
         Output, Output as AwaitedOutput, await_try, last_expr, last_expr as only_expr, select,
@@ -244,6 +255,6 @@ pub mod async_try {
     pub(crate) use {
         AwaitedOutput, Output, async_, async_block, async_move_block, await_, await_try,
         never_future, only_expr, select, select_expr, select_method, select_type,
-        verbatim as de_async_move, verbatim as de_async,
+        verbatim as de_async_move, verbatim as de_async, verbatim as define_async_fn,
     };
 }
