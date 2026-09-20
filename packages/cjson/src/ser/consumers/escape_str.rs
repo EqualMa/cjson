@@ -13,19 +13,6 @@ pub(crate) struct EscapeStr<'a, W: ?Sized + ConsumeTextChunk>(pub &'a mut W);
 pub(crate) struct TryEscapeStr<'a, W: ?Sized + TryConsumeTextChunk>(pub &'a mut W);
 pub(crate) struct AsyncTryEscapeStr<'a, W: ?Sized + AsyncTryConsumeTextChunk>(pub &'a mut W);
 
-macro_rules! define_async_fn {
-    (
-        $(#$attr:tt)*
-        $(pub$(($($pub_content:tt)+))?)?
-        async
-        $($t:tt)*
-    ) => {
-        $(#$attr)*
-        $(pub$(($($pub_content)+))?)?
-        $($t)*
-    };
-}
-
 impl_many!({
     {
         {
@@ -39,14 +26,12 @@ impl_many!({
         {
             use AsyncTryEscapeStr as ESCAPE_STR;
             use define_traits::async_try as trait_mod;
-            macro_rules! define_async_fn {
-                [$($t:tt)*] => [$($t)*];
-            }
         }
     }
 
     use trait_mod::{
-        AwaitedOutput, CONSUME_TEXT_CHUNK, XHelpers as _, await_, await_try as tri, last_expr,
+        AwaitedOutput, CONSUME_TEXT_CHUNK, XHelpers as _, await_, await_try as tri,
+        define_async_fn, last_expr,
     };
 
     impl<'a, W: ?Sized + CONSUME_TEXT_CHUNK> ESCAPE_STR<'a, W> {
