@@ -34,8 +34,13 @@ std = ["alloc"]
 itoa = ["dep:itoa"]
 
 proc-macro = ["dep:cjson-proc-macro"]
+
+# # Non-default Features
+
+# `impl IntoJson/ToJson for ::either::Either<_, _>`
 either = ["dep:either"]
 
+# `impl serde::{Serialize, Deserialize} for` types defined in ::cjson
 serde = ["dep:serde", "either?/serde"]
 
 # # Features for nightly rust
