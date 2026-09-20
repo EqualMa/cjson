@@ -316,6 +316,8 @@ mod yes_or_no;
 pub mod json_kinds;
 pub mod runtime_chunks;
 
+mod escape_str;
+
 pub(super) mod chunks;
 mod consume_chained_content;
 mod consume_chained_full;
@@ -751,9 +753,8 @@ impl_many!({
     }
 
     use trait_mod::{
-        CONSUME_IN_JSON_STRING, CONSUME_JSON, CONSUME_TEXT_CHUNK, Output, XHelpers as _,
-        async_move_block, await_, await_try, de_async, de_async_move, last_expr, select,
-        select_method,
+        CONSUME_IN_JSON_STRING, CONSUME_JSON, CONSUME_TEXT_CHUNK, ESCAPE_STR, Output,
+        XHelpers as _, await_, await_try, de_async, de_async_move, last_expr, select_method,
     };
 
     impl<W: CONSUME_TEXT_CHUNK> CONSUME_JSON for ConsumeJsonText<W> {
@@ -841,13 +842,7 @@ impl_many!({
                             .async_try_consume_text_chunk
                             .await?
                     );
-                    select_method!(
-                        (super::texts::StrToJsonStringFragment(s))
-                            .write_into(&mut self.0)
-                            .try_write_into
-                            .async_try_write_into
-                            .await?
-                    );
+                    () = await_try!(ESCAPE_STR(&mut self.0).format_escaped_str_contents(s));
                     select_method!(
                         (self.0)
                             .consume_text_chunk("\"")

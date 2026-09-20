@@ -38,9 +38,8 @@ impl_many!({
     }
 
     use trait_mod::{
-        CONSUME_CHAINED, CONSUME_IN_JSON_STRING, CONSUME_JSON, CONSUME_TEXT_CHUNK, Output,
-        XHelpers as _, async_move_block, await_, await_try, de_async, de_async_move, last_expr,
-        only_expr, select_method,
+        CONSUME_CHAINED, CONSUME_IN_JSON_STRING, CONSUME_JSON, CONSUME_TEXT_CHUNK, ESCAPE_STR,
+        Output, XHelpers as _, await_try, de_async, de_async_move, last_expr, only_expr,
     };
 
     impl<W: CONSUME_TEXT_CHUNK> CONSUME_JSON for ConsumeStringFragment<W> {
@@ -74,9 +73,7 @@ impl_many!({
             (): <Self::ConsumeJsonKind as JsonKindContains>::Contains<json_kinds::JsonString>,
         ) -> Output![Consumed<json_kinds::JsonString, Self>] {
             de_async_move!(async move {
-                () = await_try!(
-                    crate::ser::texts::StrToJsonStringFragment(s).x_write_into(&mut self.0)
-                );
+                () = await_try!(ESCAPE_STR(&mut self.0).format_escaped_str_contents(s));
                 last_expr!(Consumed::ASSERT_STRING)
             })
         }
