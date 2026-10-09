@@ -4,14 +4,17 @@ use typed_quote::{IntoTokens, quote, tokens::IterTokens};
 
 use crate::{
     program::ProgramContext,
-    types::{Type, TypeNonGeneric, TypeNonGenericIntoType},
+    types::{Type, TypeNonGeneric, TypeNonGenericIntoType, TypeNonGenericSized, TypeSized},
     value_from_input::ValueFromInput,
-    values::{Value, ValueNotFromInput},
+    values::{
+        Value, ValueNotFromInput, ValueNotFromInputSized, ValueSized,
+        impl_pointer_value_not_from_input_to_into_tokens, impl_pointer_value_to_program,
+    },
 };
 
 use super::{TypeOfArray, type_of_slice::ValueOfSlice};
 
-impl<T: Type> Type for TypeOfArray<T> {
+impl<T: TypeSized> Type for TypeOfArray<T> {
     type NonGeneric = TypeOfArray<T::NonGeneric>;
     type ValueMaybeFromInput = ValueOfArray<T::ValueMaybeFromInput>;
     fn type_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, T> + IntoTokens {
@@ -29,9 +32,15 @@ impl<T: Type> Type for TypeOfArray<T> {
         let ty_item = ty_item.get_concrete_type_in(cts).into_owned();
         std::borrow::Cow::Owned(TypeOfArray(ty_item, *array_len))
     }
+    impl_type_for_sized! {}
 }
 
-impl<T: TypeNonGeneric> TypeNonGeneric for TypeOfArray<T> {
+impl<T: TypeSized> TypeSized for TypeOfArray<T> {
+    type ValueMaybeFromInputSized = Self::ValueMaybeFromInput;
+    type NonGenericSized = Self::NonGeneric;
+}
+
+impl<T: TypeNonGenericSized> TypeNonGeneric for TypeOfArray<T> {
     type ValueNotFromInput = ValueOfArrayTopLevelNotFromInput<T::ValueNotFromInput>;
 
     fn type_non_generic_to_into_tokens(&self) -> impl IntoTokens {
@@ -41,19 +50,22 @@ impl<T: TypeNonGeneric> TypeNonGeneric for TypeOfArray<T> {
         let array_len = Literal::usize_unsuffixed(array_len.0);
         quote!([#ty_item; #array_len])
     }
+    type TopLevelInputTypeNonGeneric = Self::TopLevelInputType;
 }
 
-impl<TS: TypeNonGenericIntoType<TT>, TT: Type<NonGeneric = TS>>
-    TypeNonGenericIntoType<TypeOfArray<TT>> for TypeOfArray<TS>
-{
+impl<TT: TypeSized> TypeNonGenericIntoType<TypeOfArray<TT>> for TypeOfArray<TT::NonGeneric> {
     fn type_non_generic_into_type(self) -> TypeOfArray<TT> {
         TypeOfArray(self.0.type_non_generic_into_type(), self.1)
     }
 }
 
+impl<T: TypeNonGenericSized> TypeNonGenericSized for TypeOfArray<T> {
+    type ValueNotFromInputSized = Self::ValueNotFromInput;
+}
+
 #[derive(Debug, Clone, Arbitrary)]
-#[arbitrary(bound = "V: Value")]
-pub(crate) enum ValueOfArray<V: Value> {
+#[arbitrary(bound = "V: ValueSized")]
+pub(crate) enum ValueOfArray<V: ValueSized> {
     AllFromInput(ValueFromInput<TypeOfArray<V::Type>>),
     NotAllFromInput(ValueOfArrayTopLevelNotFromInput<V>),
 }
@@ -70,7 +82,7 @@ impl<V: Value> ValueOfArrayTopLevelNotFromInput<V> {
     }
 }
 
-impl<V: Value> From<ValueOfSlice<V>> for ValueOfArrayTopLevelNotFromInput<V> {
+impl<V: ValueSized> From<ValueOfSlice<V>> for ValueOfArrayTopLevelNotFromInput<V> {
     fn from(value: ValueOfSlice<V>) -> Self {
         let (ty_item, values) = value.unwrap_inner();
         Self { ty_item, values }
@@ -100,7 +112,7 @@ impl<V: Value> Arbitrary<'_> for ValueOfArrayTopLevelNotFromInput<V> {
     }
 }
 
-impl<V: Value> Value for ValueOfArray<V> {
+impl<V: ValueSized> Value for ValueOfArray<V> {
     type Type = TypeOfArray<V::Type>;
 
     fn ty(&self) -> Self::Type {
@@ -130,6 +142,11 @@ impl<V: Value> Value for ValueOfArray<V> {
         }
     }
 
+    impl_pointer_value_to_program! {'_, V}
+}
+
+impl<V: ValueSized> ValueSized for ValueOfArray<V> {
+    type TypeSized = Self::Type;
     fn value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, V> + IntoTokens {
         match self {
             ValueOfArray::AllFromInput(this) => this.value_to_program(ctx).into_token_stream2(),
@@ -138,7 +155,7 @@ impl<V: Value> Value for ValueOfArray<V> {
     }
 }
 
-impl<V: Value> Value for ValueOfArrayTopLevelNotFromInput<V> {
+impl<V: ValueSized> Value for ValueOfArrayTopLevelNotFromInput<V> {
     type Type = TypeOfArray<V::Type>;
 
     fn ty(&self) -> Self::Type {
@@ -165,10 +182,16 @@ impl<V: Value> Value for ValueOfArrayTopLevelNotFromInput<V> {
         self.to_code(ctx, V::value_to_serde)
     }
 
+    impl_pointer_value_to_program! {'_, V}
+}
+
+impl<V: ValueSized> ValueSized for ValueOfArrayTopLevelNotFromInput<V> {
+    type TypeSized = Self::Type;
     fn value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, V> + IntoTokens {
         self.to_code(ctx, V::value_to_program)
     }
 }
+
 impl<V: Value> ValueOfArrayTopLevelNotFromInput<V> {
     fn to_code<'a, TS: IntoTokens>(
         &'a self,
@@ -188,10 +211,17 @@ impl<V: Value> ValueOfArrayTopLevelNotFromInput<V> {
     }
 }
 
-impl<V: ValueNotFromInput> ValueNotFromInput for ValueOfArrayTopLevelNotFromInput<V> {
+impl<V: ValueNotFromInputSized> ValueNotFromInput for ValueOfArrayTopLevelNotFromInput<V> {
+    type TypeNonGeneric = TypeOfArray<V::TypeNonGeneric>;
     fn is_unreachable(&self) -> bool {
         self.values.iter().any(V::is_unreachable)
     }
+    impl_pointer_value_not_from_input_to_into_tokens! {}
+}
+
+impl<V: ValueNotFromInputSized> ValueNotFromInputSized for ValueOfArrayTopLevelNotFromInput<V> {
+    type TypeNonGenericSized = Self::TypeNonGeneric;
+
     fn value_not_from_input_to_into_tokens(&self) -> impl IntoTokens {
         if self.values.is_empty() {
             let ty = self.ty_item.type_non_generic_to_into_tokens();

@@ -3,13 +3,16 @@ use typed_quote::{IntoTokens, quote, tokens::IterTokens};
 
 use crate::{
     program::ProgramContext,
-    types::{Type, TypeNonGeneric, TypeNonGenericIntoType},
-    values::{Value, ValueNotFromInput, ValueTopLevelMaybeFromInput},
+    types::{Type, TypeNonGeneric, TypeNonGenericIntoType, TypeNonGenericSized, TypeSized},
+    values::{
+        Value, ValueNotFromInput, ValueNotFromInputSized, ValueSized, ValueTopLevelMaybeFromInput,
+        impl_pointer_value_not_from_input_to_into_tokens, impl_pointer_value_to_program,
+    },
 };
 
 use super::TypeOfVec;
 
-impl<T: Type> Type for TypeOfVec<T> {
+impl<T: TypeSized> Type for TypeOfVec<T> {
     type NonGeneric = TypeOfVec<T::NonGeneric>;
     type ValueMaybeFromInput = ValueTopLevelMaybeFromInput<ValueOfVec<T::ValueMaybeFromInput>>;
     fn type_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, T> + IntoTokens {
@@ -23,33 +26,40 @@ impl<T: Type> Type for TypeOfVec<T> {
         let ty_item = self.0.get_concrete_type_in(cts).into_owned();
         std::borrow::Cow::Owned(TypeOfVec(ty_item))
     }
+    impl_type_for_sized! {}
+}
+impl<T: TypeSized> TypeSized for TypeOfVec<T> {
+    type ValueMaybeFromInputSized = Self::ValueMaybeFromInput;
+    type NonGenericSized = Self::NonGeneric;
 }
 
-impl<T: TypeNonGeneric> TypeNonGeneric for TypeOfVec<T> {
+impl<T: TypeNonGenericSized> TypeNonGeneric for TypeOfVec<T> {
     type ValueNotFromInput = ValueOfVec<T::ValueNotFromInput>;
 
     fn type_non_generic_to_into_tokens(&self) -> impl IntoTokens {
         let ty_item = self.0.type_non_generic_to_into_tokens();
         quote!(Vec<#ty_item>)
     }
+    type TopLevelInputTypeNonGeneric = Self::TopLevelInputType;
+}
+impl<T: TypeNonGenericSized> TypeNonGenericSized for TypeOfVec<T> {
+    type ValueNotFromInputSized = Self::ValueNotFromInput;
 }
 
-impl<TS: TypeNonGenericIntoType<TT>, TT: Type<NonGeneric = TS>>
-    TypeNonGenericIntoType<TypeOfVec<TT>> for TypeOfVec<TS>
-{
+impl<TT: TypeSized> TypeNonGenericIntoType<TypeOfVec<TT>> for TypeOfVec<TT::NonGeneric> {
     fn type_non_generic_into_type(self) -> TypeOfVec<TT> {
         TypeOfVec(self.0.type_non_generic_into_type())
     }
 }
 
 #[derive(Debug, Clone, Arbitrary)]
-#[arbitrary(bound = "V: Value")]
-pub(crate) struct ValueOfVec<V: Value> {
+#[arbitrary(bound = "V: ValueSized")]
+pub(crate) struct ValueOfVec<V: ValueSized> {
     ty_item: V::Type,
     values: Vec<V>,
 }
 
-impl<V: Value> Value for ValueOfVec<V> {
+impl<V: ValueSized> Value for ValueOfVec<V> {
     type Type = TypeOfVec<V::Type>;
 
     fn ty(&self) -> Self::Type {
@@ -77,12 +87,17 @@ impl<V: Value> Value for ValueOfVec<V> {
         self.to_code(ctx, V::value_to_serde)
     }
 
+    impl_pointer_value_to_program! {'_, V}
+}
+
+impl<V: ValueSized> ValueSized for ValueOfVec<V> {
+    type TypeSized = Self::Type;
     fn value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, V> + IntoTokens {
         self.to_code(ctx, V::value_to_program)
     }
 }
 
-impl<V: Value> ValueOfVec<V> {
+impl<V: ValueSized> ValueOfVec<V> {
     fn to_code<'a, TS: IntoTokens>(
         &'a self,
         ctx: &mut ProgramContext,
@@ -102,10 +117,16 @@ impl<V: Value> ValueOfVec<V> {
     }
 }
 
-impl<V: ValueNotFromInput> ValueNotFromInput for ValueOfVec<V> {
+impl<V: ValueNotFromInputSized> ValueNotFromInput for ValueOfVec<V> {
+    type TypeNonGeneric = TypeOfVec<V::TypeNonGeneric>;
     fn is_unreachable(&self) -> bool {
         self.values.iter().any(V::is_unreachable)
     }
+
+    impl_pointer_value_not_from_input_to_into_tokens! {}
+}
+impl<V: ValueNotFromInputSized> ValueNotFromInputSized for ValueOfVec<V> {
+    type TypeNonGenericSized = Self::TypeNonGeneric;
     fn value_not_from_input_to_into_tokens(&self) -> impl IntoTokens {
         if self.values.is_empty() {
             let ty_item = self.ty_item.type_non_generic_to_into_tokens();

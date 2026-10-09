@@ -41,7 +41,7 @@ proc-macro = ["dep:cjson-proc-macro"]
 either = ["dep:either"]
 
 # `impl serde::{Serialize, Deserialize} for` types defined in ::cjson
-serde = ["dep:serde", "either?/serde"]
+serde = ["dep:serde"]
 
 # # Features for nightly rust
 # This enables #[feature = "write_all_vectored"]

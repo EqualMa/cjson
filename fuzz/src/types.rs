@@ -8,7 +8,7 @@ use crate::{
     traits::Trait,
     utils::impl_many,
     value_from_input::ValueFromInput,
-    values::{self, Finite, Value, ValueNotFromInput},
+    values::{self, Finite, Value, ValueNotFromInput, ValueNotFromInputSized, ValueSized},
 };
 
 macro_rules! impl_type_for_non_generic {
@@ -35,7 +35,19 @@ macro_rules! impl_type_for_non_generic {
     };
 }
 
-pub(crate) use impl_type_for_non_generic;
+macro_rules! impl_type_for_sized {
+    () => {
+        type TopLevelInputType = Self;
+        fn type_from_top_level_input(ty: &Self::TopLevelInputType) -> Self {
+            ty.clone()
+        }
+        fn type_into_top_level_input(&self) -> Self::TopLevelInputType {
+            self.clone()
+        }
+    };
+}
+
+pub(crate) use {impl_type_for_non_generic, impl_type_for_sized};
 
 #[derive(Debug, Clone, Arbitrary)]
 pub(crate) struct Boxed<T>(pub std::boxed::Box<T>);
@@ -48,8 +60,8 @@ mod boxed;
 pub(crate) struct TypeOfRef<T: Type>(pub T);
 
 pub(crate) trait Type: CommonTraits + 'static {
-    type NonGeneric: TypeNonGeneric + TypeNonGenericIntoType<Self>;
     type ValueMaybeFromInput: Value<Type = Self>;
+    type NonGeneric: TypeNonGeneric + TypeNonGenericIntoType<Self>;
 
     fn type_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, Self> + IntoTokens;
 
@@ -57,6 +69,22 @@ pub(crate) trait Type: CommonTraits + 'static {
         &'a self,
         cts: &'a crate::program::ConcreteTypes,
     ) -> std::borrow::Cow<'a, Self::NonGeneric>;
+
+    type TopLevelInputType: TypeSized<
+            NonGeneric = <Self::NonGeneric as TypeNonGeneric>::TopLevelInputTypeNonGeneric,
+            NonGenericSized = <Self::NonGeneric as TypeNonGeneric>::TopLevelInputTypeNonGeneric,
+        >;
+    fn type_from_top_level_input(ty: &Self::TopLevelInputType) -> Self;
+    fn type_into_top_level_input(&self) -> Self::TopLevelInputType;
+}
+
+// type TypeOfInput: TypeSized;
+
+pub(crate) trait TypeSized:
+    Type<ValueMaybeFromInput = Self::ValueMaybeFromInputSized, NonGeneric = Self::NonGenericSized>
+{
+    type ValueMaybeFromInputSized: ValueSized<Type = Self, TypeSized = Self>;
+    type NonGenericSized: TypeNonGenericSized + TypeNonGenericIntoType<Self>;
 }
 
 pub(crate) trait TypeNonGenericIntoType<T: Type<NonGeneric = Self>>: TypeNonGeneric {
@@ -73,22 +101,32 @@ impl<T: Type<NonGeneric = TNG>, TNG: Into<T> + TypeNonGenericIntoTypeWithInto>
     }
 }
 
-pub(crate) trait TypeNonGeneric: Type<NonGeneric = Self> {
-    type ValueNotFromInput: ValueNotFromInput<Type = Self>;
-
+pub(crate) trait TypeNonGeneric:
+    Type<NonGeneric = Self, TopLevelInputType = Self::TopLevelInputTypeNonGeneric>
+{
+    type ValueNotFromInput: ValueNotFromInput<Type = Self, TypeNonGeneric = Self>;
     fn type_non_generic_to_into_tokens(&self) -> impl IntoTokens;
+    type TopLevelInputTypeNonGeneric: TypeNonGenericSized;
+}
+
+pub(crate) trait TypeNonGenericSized:
+    Type<NonGeneric = Self>
+    + TypeNonGeneric<ValueNotFromInput = Self::ValueNotFromInputSized>
+    + TypeSized<NonGenericSized = Self>
+{
+    type ValueNotFromInputSized: ValueNotFromInputSized<Type = Self, TypeNonGeneric = Self, TypeNonGenericSized = Self>;
 }
 
 /// Only singleton types included.
 ///
 /// Value from input would be meaningless, because there is only one allowed value.
 pub(crate) trait SingletonTypes:
-    TypeNonGeneric<
-        ValueMaybeFromInput = Self::ValueOfSingletonTypes,
-        ValueNotFromInput = Self::ValueOfSingletonTypes,
+    TypeNonGenericSized<
+        ValueMaybeFromInputSized = Self::ValueOfSingletonTypes,
+        ValueNotFromInputSized = Self::ValueOfSingletonTypes,
     >
 {
-    type ValueOfSingletonTypes: ValueNotFromInput;
+    type ValueOfSingletonTypes: ValueNotFromInputSized;
 }
 
 macro_rules! define_union_of_raw_types {
@@ -107,6 +145,12 @@ macro_rules! define_union_of_raw_types {
                 type NonGeneric = Self;
                 type ValueMaybeFromInput = ValueOfRawTypesMaybeFromInput;
                 impl_type_for_non_generic! {fn}
+                impl_type_for_sized! {}
+            }
+
+            impl TypeSized for $UnionOfRawTypes {
+                type ValueMaybeFromInputSized = ValueOfRawTypesMaybeFromInput;
+                type NonGenericSized = Self;
             }
 
             impl TypeNonGenericIntoTypeWithInto for $UnionOfRawTypes {}
@@ -118,6 +162,11 @@ macro_rules! define_union_of_raw_types {
                         Self::$Variant => quote! $variant_body.into_token_stream2(),
                     )+}
                 }
+                type TopLevelInputTypeNonGeneric = Self::TopLevelInputType;
+            }
+
+            impl TypeNonGenericSized for $UnionOfRawTypes {
+                type ValueNotFromInputSized = ValueOfRawTypesNotFromInput;
             }
 
             #[derive(Debug, Clone, Arbitrary)]
@@ -160,6 +209,10 @@ macro_rules! define_union_of_raw_types {
                     }
                 }
 
+                crate::values::impl_pointer_value_to_program! {'_}
+            }
+            impl ValueSized for ValueOfRawTypesMaybeFromInput {
+                type TypeSized = Self::Type;
                 fn value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_> + IntoTokens {
                     match self {
                         Self::__FromInput(val) => val.value_to_program(ctx).into_token_stream2(),
@@ -198,19 +251,30 @@ macro_rules! define_union_of_raw_types {
                     self.value_to_program(ctx)
                 }
 
+                crate::values::impl_pointer_value_to_program! {'_}
+            }
+
+            impl ValueSized for ValueOfRawTypesNotFromInput {
+                type TypeSized = Self::Type;
                 fn value_to_program(&self, _: &mut ProgramContext) -> impl use<'_> + IntoTokens {
                     self.value_not_from_input_to_into_tokens()
                 }
             }
 
             impl ValueNotFromInput for ValueOfRawTypesNotFromInput {
+                type TypeNonGeneric = Self::Type;
+                fn is_unreachable(&self) -> bool {
+                    false
+                }
+                crate::values::impl_pointer_value_not_from_input_to_into_tokens! {}
+            }
+
+            impl ValueNotFromInputSized for ValueOfRawTypesNotFromInput {
+                type TypeNonGenericSized = Self::Type;
                 fn value_not_from_input_to_into_tokens(&self) -> impl IntoTokens {
                     match self {$(
                         Self::$Variant(this) => this.to_rust_code(),
                     )+}
-                }
-                fn is_unreachable(&self) -> bool {
-                    false
                 }
             }
 
@@ -265,6 +329,12 @@ macro_rules! define_union_of_non_generic_types {
                 type NonGeneric = Self;
                 type ValueMaybeFromInput = ValueOfNonGenericTypesMaybeFromInput;
                 impl_type_for_non_generic! {fn}
+                impl_type_for_sized! {}
+            }
+
+            impl TypeSized for $UnionOfNonGenericTypes {
+                type NonGenericSized = Self;
+                type ValueMaybeFromInputSized = ValueOfNonGenericTypesMaybeFromInput;
             }
 
             impl TypeNonGenericIntoTypeWithInto for $UnionOfNonGenericTypes {}
@@ -276,6 +346,11 @@ macro_rules! define_union_of_non_generic_types {
                         Self::$Variant(ty) => ty.type_non_generic_to_into_tokens().into_token_stream2(),
                     )+}
                 }
+                type TopLevelInputTypeNonGeneric = Self::TopLevelInputType;
+            }
+
+            impl TypeNonGenericSized for $UnionOfNonGenericTypes {
+                type ValueNotFromInputSized = ValueOfNonGenericTypesNotFromInput;
             }
 
             #[derive(Debug, Clone, Arbitrary)]
@@ -296,6 +371,7 @@ macro_rules! define_union_of_non_generic_types {
                         )+
                     }
                 }
+
                 fn arbitrary_value_of_type(
                     ty: &Self::Type,
                     u: &mut arbitrary::Unstructured<'_>,
@@ -314,6 +390,12 @@ macro_rules! define_union_of_non_generic_types {
                         )+
                     }
                 }
+
+                crate::values::impl_pointer_value_to_program! {'_}
+            }
+
+            impl ValueSized for ValueOfNonGenericTypesMaybeFromInput {
+                type TypeSized = Self::Type;
                 fn value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_> + IntoTokens {
                     match self {
                         Self::__FromInput(val) => val.value_to_program(ctx).into_token_stream2(),
@@ -336,6 +418,7 @@ macro_rules! define_union_of_non_generic_types {
                         Self::$Variant(val) => $UnionOfNonGenericTypes::$Variant(val.ty()),
                     )+}
                 }
+
                 fn arbitrary_value_of_type(
                     ty: &Self::Type,
                     u: &mut arbitrary::Unstructured<'_>,
@@ -348,20 +431,32 @@ macro_rules! define_union_of_non_generic_types {
                 fn value_to_serde(&self, ctx: &mut ProgramContext) -> impl use<'_> + IntoTokens {
                     self.value_to_program(ctx)
                 }
+
+                crate::values::impl_pointer_value_to_program! {'_}
+            }
+
+            impl ValueSized for ValueOfNonGenericTypesNotFromInput {
+                type TypeSized = Self::Type;
                 fn value_to_program(&self, _: &mut ProgramContext) -> impl use<'_> + IntoTokens {
                     self.value_not_from_input_to_into_tokens()
                 }
             }
 
             impl ValueNotFromInput for ValueOfNonGenericTypesNotFromInput {
-                fn value_not_from_input_to_into_tokens(&self) -> impl IntoTokens {
-                    match self {$(
-                        Self::$Variant(val) => val.value_not_from_input_to_into_tokens().into_token_stream2(),
-                    )+}
-                }
+                type TypeNonGeneric = Self::Type;
                 fn is_unreachable(&self) -> bool {
                     match self {$(
                         Self::$Variant(val) => val.is_unreachable(),
+                    )+}
+                }
+                crate::values::impl_pointer_value_not_from_input_to_into_tokens! {}
+            }
+
+            impl ValueNotFromInputSized for ValueOfNonGenericTypesNotFromInput {
+                type TypeNonGenericSized = Self::Type;
+                fn value_not_from_input_to_into_tokens(&self) -> impl IntoTokens {
+                    match self {$(
+                        Self::$Variant(val) => val.value_not_from_input_to_into_tokens().into_token_stream2(),
                     )+}
                 }
             }
@@ -437,12 +532,11 @@ impl_many!({
         fn type_non_generic_to_into_tokens(&self) -> impl IntoTokens {
             tokens()
         }
+        type TopLevelInputTypeNonGeneric = Self::TopLevelInputType;
     }
 
-    impl ValueNotFromInput for SINGLETON {
-        fn is_unreachable(&self) -> bool {
-            false
-        }
+    impl ValueNotFromInputSized for SINGLETON {
+        type TypeNonGenericSized = Self;
         fn value_not_from_input_to_into_tokens(&self) -> impl IntoTokens {
             tokens()
         }
@@ -489,10 +583,18 @@ impl_many!({
         type ValueMaybeFromInput = Self;
 
         impl_type_for_non_generic! {fn}
+        impl_type_for_sized! {}
+    }
+    impl TypeSized for SINGLETON_TYPES {
+        type NonGenericSized = Self;
+        type ValueMaybeFromInputSized = Self;
     }
 
     impl TypeNonGenericIntoTypeWithInto for SINGLETON_TYPES {}
 
+    impl TypeNonGenericSized for SINGLETON_TYPES {
+        type ValueNotFromInputSized = Self;
+    }
     impl SingletonTypes for SINGLETON_TYPES {
         type ValueOfSingletonTypes = Self;
     }
@@ -515,9 +617,22 @@ impl_many!({
             self.value_to_program(ctx)
         }
 
+        crate::values::impl_pointer_value_to_program! {'_}
+    }
+
+    impl ValueSized for SINGLETON_TYPES {
+        type TypeSized = Self;
         fn value_to_program(&self, _: &mut ProgramContext) -> impl use<'_> + IntoTokens {
             self.value_not_from_input_to_into_tokens()
         }
+    }
+
+    impl ValueNotFromInput for SINGLETON_TYPES {
+        type TypeNonGeneric = Self;
+        fn is_unreachable(&self) -> bool {
+            false
+        }
+        crate::values::impl_pointer_value_not_from_input_to_into_tokens! {}
     }
 });
 
@@ -531,16 +646,12 @@ impl TypeNonGeneric for JsonLiteral {
             JsonLiteral::True(this) => this.type_non_generic_to_into_tokens().into_token_stream2(),
         }
     }
+    type TopLevelInputTypeNonGeneric = Self::TopLevelInputType;
 }
 
-impl ValueNotFromInput for JsonLiteral {
-    fn is_unreachable(&self) -> bool {
-        match self {
-            JsonLiteral::Null(this) => this.is_unreachable(),
-            JsonLiteral::False(this) => this.is_unreachable(),
-            JsonLiteral::True(this) => this.is_unreachable(),
-        }
-    }
+impl ValueNotFromInputSized for JsonLiteral {
+    type TypeNonGenericSized = Self;
+
     fn value_not_from_input_to_into_tokens(&self) -> impl IntoTokens {
         match self {
             JsonLiteral::Null(this) => this
@@ -583,13 +694,43 @@ impl_raw_types!(
     u64 = u64_suffixed,
     usize = usize_suffixed,
     u128 = u128_suffixed,
-    f32 = f32_suffixed,
-    f64 = f64_suffixed,
 );
 
+impl RawType for f32 {
+    fn to_rust_code(&self) -> TokenStream {
+        match self.classify() {
+            std::num::FpCategory::Nan => quote!(f32::NAN).into_token_stream2(),
+            std::num::FpCategory::Infinite => {
+                if self.is_sign_negative() {
+                    quote!(f32::NEG_INFINITY).into_token_stream2()
+                } else {
+                    quote!(f32::INFINITY).into_token_stream2()
+                }
+            }
+            _ => proc_macro2::Literal::f32_suffixed(*self).into_token_stream2(),
+        }
+    }
+}
+
+impl RawType for f64 {
+    fn to_rust_code(&self) -> TokenStream {
+        match self.classify() {
+            std::num::FpCategory::Nan => quote!(f64::NAN).into_token_stream2(),
+            std::num::FpCategory::Infinite => {
+                if self.is_sign_negative() {
+                    quote!(f64::NEG_INFINITY).into_token_stream2()
+                } else {
+                    quote!(f64::INFINITY).into_token_stream2()
+                }
+            }
+            _ => proc_macro2::Literal::f64_suffixed(*self).into_token_stream2(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, Arbitrary)]
-#[arbitrary(bound = "T: Type")]
-pub(crate) struct TypeOfSlice<T: Type>(T);
+#[arbitrary(bound = "T: TypeSized")]
+pub(crate) struct TypeOfSlice<T: TypeSized>(T);
 
 mod type_of_slice;
 
@@ -617,14 +758,14 @@ mod pointer;
 
 /// Array types whose LEN is not generic.
 #[derive(Debug, Clone, Copy, Arbitrary)]
-#[arbitrary(bound = "T: Type")]
-pub(crate) struct TypeOfArray<T: Type>(T, impl_type_of_array::ArrayLen);
+#[arbitrary(bound = "T: TypeSized")]
+pub(crate) struct TypeOfArray<T: TypeSized>(T, impl_type_of_array::ArrayLen);
 
 mod impl_type_of_array;
 
 #[derive(Debug, Clone, Copy, Arbitrary)]
-#[arbitrary(bound = "T: Type")]
-pub(crate) struct TypeOfVec<T: Type>(T);
+#[arbitrary(bound = "T: TypeSized")]
+pub(crate) struct TypeOfVec<T: TypeSized>(T);
 
 mod type_of_vec;
 
@@ -691,43 +832,35 @@ pub(crate) struct Tuple<T>(pub T);
 impl_many!({
     {
         {
-            use TypeOfRef as WRAP_TYPE;
-            use values::ValueOfRef as WRAP_VALUE;
-            const WRAP_INNER_TYPE: RefInnerType = RefInnerType;
-        }
-        {
-            use TypeOfBox as WRAP_TYPE;
-            use values::ValueOfBox as WRAP_VALUE;
-            const WRAP_INNER_TYPE: DynTokens = &quote!(Box);
-        }
-        {
-            use TypeOfRc as WRAP_TYPE;
-            use values::ValueOfRc as WRAP_VALUE;
-            const WRAP_INNER_TYPE: DynTokens = &quote!(::std::rc::Rc);
-        }
-        {
-            use TypeOfArc as WRAP_TYPE;
-            use values::ValueOfArc as WRAP_VALUE;
-            const WRAP_INNER_TYPE: DynTokens = &quote!(::std::sync::Arc);
-        }
-        {
             use TypeOfOption as WRAP_TYPE;
             use values::ValueOfOption as WRAP_VALUE;
             const WRAP_INNER_TYPE: DynTokens = &quote!(Option);
+
+            use TypeNonGenericSized as TYPE_NON_GENERIC_BOUND;
+            use TypeSized as TYPE_BOUND;
+            use TypeSized as TYPE_SIZED_BOUND;
         }
         {
             use CJsonArrayOfIter as WRAP_TYPE;
             use CJsonArrayOfIter as WRAP_VALUE;
             const WRAP_INNER_TYPE: DynTokens = WRAP_TYPE::WRAP_INNER_TYPE;
+
+            use TypeNonGenericSized as TYPE_NON_GENERIC_BOUND;
+            use TypeSized as TYPE_BOUND;
+            use TypeSized as TYPE_SIZED_BOUND;
         }
         {
             use CJsonObjectOfIter as WRAP_TYPE;
             use CJsonObjectOfIter as WRAP_VALUE;
             const WRAP_INNER_TYPE: DynTokens = WRAP_TYPE::WRAP_INNER_TYPE;
+
+            use TypeNonGenericSized as TYPE_NON_GENERIC_BOUND;
+            use TypeSized as TYPE_BOUND;
+            use TypeSized as TYPE_SIZED_BOUND;
         }
     }
 
-    impl<T: Type> Type for WRAP_TYPE<T> {
+    impl<T: TYPE_BOUND> Type for WRAP_TYPE<T> {
         type NonGeneric = WRAP_TYPE<T::NonGeneric>;
         type ValueMaybeFromInput =
             values::ValueTopLevelMaybeFromInput<WRAP_VALUE<T::ValueMaybeFromInput>>;
@@ -741,21 +874,30 @@ impl_many!({
         ) -> std::borrow::Cow<'a, Self::NonGeneric> {
             std::borrow::Cow::Owned(WRAP_TYPE(self.0.get_concrete_type_in(cts).into_owned()))
         }
+        impl_type_for_sized! {}
     }
 
-    impl<TS: TypeNonGenericIntoType<TT>, TT: Type<NonGeneric = TS>>
-        TypeNonGenericIntoType<WRAP_TYPE<TT>> for WRAP_TYPE<TS>
-    {
+    impl<T: TYPE_SIZED_BOUND> TypeSized for WRAP_TYPE<T> {
+        type NonGenericSized = Self::NonGeneric;
+        type ValueMaybeFromInputSized = Self::ValueMaybeFromInput;
+    }
+
+    impl<TT: TYPE_BOUND> TypeNonGenericIntoType<WRAP_TYPE<TT>> for WRAP_TYPE<TT::NonGeneric> {
         fn type_non_generic_into_type(self) -> WRAP_TYPE<TT> {
             WRAP_TYPE(self.0.type_non_generic_into_type())
         }
     }
 
-    impl<T: TypeNonGeneric> TypeNonGeneric for WRAP_TYPE<T> {
+    impl<T: TYPE_NON_GENERIC_BOUND> TypeNonGeneric for WRAP_TYPE<T> {
         type ValueNotFromInput = WRAP_VALUE<T::ValueNotFromInput>;
         fn type_non_generic_to_into_tokens(&self) -> impl IntoTokens {
             let ty_inner = self.0.type_non_generic_to_into_tokens();
             WRAP_INNER_TYPE.wrap_inner_type(ty_inner)
         }
+        type TopLevelInputTypeNonGeneric = Self::TopLevelInputType;
+    }
+
+    impl<T: TypeNonGenericSized> TypeNonGenericSized for WRAP_TYPE<T> {
+        type ValueNotFromInputSized = Self::ValueNotFromInput;
     }
 });

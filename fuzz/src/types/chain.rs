@@ -1,9 +1,12 @@
 use typed_quote::{IntoTokens, quote};
 
 use crate::{
-    types::{Type, TypeNonGeneric, TypeNonGenericIntoType},
+    types::{Type, TypeNonGeneric, TypeNonGenericIntoType, TypeNonGenericSized, TypeSized},
     utils::impl_many,
-    values::{Value, ValueNotFromInput, ValueTopLevelMaybeFromInput},
+    values::{
+        Value, ValueNotFromInput, ValueNotFromInputSized, ValueSized, ValueTopLevelMaybeFromInput,
+        impl_pointer_value_not_from_input_to_into_tokens, impl_pointer_value_to_program,
+    },
 };
 
 impl_many!({
@@ -28,7 +31,7 @@ impl_many!({
         }
     }
 
-    impl<T: Type> Type for CHAIN<T> {
+    impl<T: TypeSized> Type for CHAIN<T> {
         type NonGeneric = CHAIN<T::NonGeneric>;
         type ValueMaybeFromInput = ValueTopLevelMaybeFromInput<CHAIN<T::ValueMaybeFromInput>>;
         fn type_to_program(
@@ -50,9 +53,15 @@ impl_many!({
             let b = b.get_concrete_type_in(cts).into_owned();
             std::borrow::Cow::Owned(CHAIN(a, b))
         }
+        impl_type_for_sized! {}
     }
 
-    impl<T: TypeNonGeneric> TypeNonGeneric for CHAIN<T> {
+    impl<T: TypeSized> TypeSized for CHAIN<T> {
+        type NonGenericSized = Self::NonGeneric;
+        type ValueMaybeFromInputSized = Self::ValueMaybeFromInput;
+    }
+
+    impl<T: TypeNonGenericSized> TypeNonGeneric for CHAIN<T> {
         type ValueNotFromInput = CHAIN<T::ValueNotFromInput>;
 
         fn type_non_generic_to_into_tokens(&self) -> impl IntoTokens {
@@ -62,11 +71,14 @@ impl_many!({
             let b = b.type_non_generic_to_into_tokens();
             quote!(#p<#a, #b>)
         }
+        type TopLevelInputTypeNonGeneric = Self::TopLevelInputType;
     }
 
-    impl<TS: TypeNonGenericIntoType<TT>, TT: Type<NonGeneric = TS>>
-        TypeNonGenericIntoType<CHAIN<TT>> for CHAIN<TS>
-    {
+    impl<T: TypeNonGenericSized> TypeNonGenericSized for CHAIN<T> {
+        type ValueNotFromInputSized = Self::ValueNotFromInput;
+    }
+
+    impl<TT: TypeSized> TypeNonGenericIntoType<CHAIN<TT>> for CHAIN<TT::NonGeneric> {
         fn type_non_generic_into_type(self) -> CHAIN<TT> {
             CHAIN(
                 self.0.type_non_generic_into_type(),
@@ -75,7 +87,8 @@ impl_many!({
         }
     }
 
-    impl<V: Value> Value for CHAIN<V> {
+    // currently requires Sized
+    impl<V: ValueSized> Value for CHAIN<V> {
         type Type = CHAIN<V::Type>;
         fn ty(&self) -> Self::Type {
             let Self(a, b) = self;
@@ -104,6 +117,11 @@ impl_many!({
             quote!( #p(#a, #b) )
         }
 
+        impl_pointer_value_to_program! {'_, V}
+    }
+
+    impl<V: ValueSized> ValueSized for CHAIN<V> {
+        type TypeSized = Self::Type;
         fn value_to_program(
             &self,
             ctx: &mut crate::program::ProgramContext,
@@ -116,10 +134,16 @@ impl_many!({
         }
     }
 
-    impl<V: ValueNotFromInput> ValueNotFromInput for CHAIN<V> {
+    impl<V: ValueNotFromInputSized> ValueNotFromInput for CHAIN<V> {
+        type TypeNonGeneric = CHAIN<V::TypeNonGeneric>;
         fn is_unreachable(&self) -> bool {
             self.0.is_unreachable() || self.1.is_unreachable()
         }
+        impl_pointer_value_not_from_input_to_into_tokens! {}
+    }
+
+    impl<V: ValueNotFromInputSized> ValueNotFromInputSized for CHAIN<V> {
+        type TypeNonGenericSized = Self::TypeNonGeneric;
         fn value_not_from_input_to_into_tokens(&self) -> impl IntoTokens {
             let p = type_path();
             let Self(a, b) = self;

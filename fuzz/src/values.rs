@@ -7,7 +7,7 @@ use crate::{
     program::ProgramContext,
     types::{
         CJsonEither, ExternEither, Type, TypeNonGeneric, TypeNonGenericIntoTypeWithInto,
-        TypeOfOption,
+        TypeNonGenericSized, TypeOfOption, TypeSized,
     },
     utils::impl_many,
     value_from_input::ValueFromInput,
@@ -15,6 +15,51 @@ use crate::{
 
 #[cfg(remove)]
 pub(crate) mod value;
+
+macro_rules! impl_pointer_value_to_program {
+    ($($captures:tt)*) => {
+        fn ref_value_to_program(&self, ctx: &mut crate::program::ProgramContext) -> impl use<$($captures)*> + IntoTokens {
+            let this = self.value_to_program(ctx);
+            ::typed_quote::quote!( &(#this) )
+        }
+        fn box_value_to_program(&self, ctx: &mut crate::program::ProgramContext) -> impl use<$($captures)*> + IntoTokens {
+            let this = self.value_to_program(ctx);
+            ::typed_quote::quote!( Box::new(#this) )
+        }
+        fn rc_value_to_program(&self, ctx: &mut crate::program::ProgramContext) -> impl use<$($captures)*> + IntoTokens {
+            let this = self.value_to_program(ctx);
+            ::typed_quote::quote!( ::std::rc::Rc::new(#this) )
+        }
+        fn arc_value_to_program(&self, ctx: &mut crate::program::ProgramContext) -> impl use<$($captures)*> + IntoTokens {
+            let this = self.value_to_program(ctx);
+            ::typed_quote::quote!( ::std::sync::Arc::new(#this) )
+        }
+    };
+}
+
+macro_rules! impl_pointer_value_not_from_input_to_into_tokens {
+    () => {
+        fn ref_value_not_from_input_to_into_tokens(&self) -> impl IntoTokens {
+            let this = self.value_not_from_input_to_into_tokens();
+            ::typed_quote::quote!(&(#this))
+        }
+
+        fn box_value_not_from_input_to_into_tokens(&self) -> impl IntoTokens {
+            let this = self.value_not_from_input_to_into_tokens();
+            ::typed_quote::quote!(Box::new(#this))
+        }
+        fn rc_value_not_from_input_to_into_tokens(&self) -> impl IntoTokens {
+            let this = self.value_not_from_input_to_into_tokens();
+            ::typed_quote::quote!(::std::rc::Rc::new(#this))
+        }
+        fn arc_value_not_from_input_to_into_tokens(&self) -> impl IntoTokens {
+            let this = self.value_not_from_input_to_into_tokens();
+            ::typed_quote::quote!(::std::sync::Arc::new(#this))
+        }
+    };
+}
+
+pub(crate) use {impl_pointer_value_not_from_input_to_into_tokens, impl_pointer_value_to_program};
 
 pub(crate) trait Value: CommonTraits {
     type Type: Type;
@@ -28,48 +73,67 @@ pub(crate) trait Value: CommonTraits {
 
     fn value_to_serde(&self, ctx: &mut ProgramContext) -> impl use<'_, Self> + IntoTokens;
 
-    fn value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, Self> + IntoTokens;
+    fn ref_value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, Self> + IntoTokens;
+    fn box_value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, Self> + IntoTokens;
+    fn rc_value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, Self> + IntoTokens;
+    fn arc_value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, Self> + IntoTokens;
+}
 
-    fn ref_value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, Self> + IntoTokens {
-        let this = self.value_to_program(ctx);
-        quote!(&(#this))
+pub(crate) trait ValueSized: Value<Type = Self::TypeSized> {
+    type TypeSized: TypeSized;
+    fn value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, Self> + IntoTokens;
+}
+
+#[cfg(remove)]
+pub(crate) trait ValueMaybeSized: CommonTraits {
+    type TypeMaybeSized: Type;
+    fn ty_maybe_sized(&self) -> Self::TypeMaybeSized;
+    fn ref_value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, Self> + IntoTokens;
+    fn box_value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, Self> + IntoTokens;
+    fn rc_value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, Self> + IntoTokens;
+    fn arc_value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, Self> + IntoTokens;
+}
+
+#[cfg(remove)]
+impl<V: Value> ValueMaybeSized for V {
+    type TypeMaybeSized = V::Type;
+    fn ty_maybe_sized(&self) -> Self::TypeMaybeSized {
+        self.ty()
     }
-    fn box_value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, Self> + IntoTokens {
+    fn ref_value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, V> + IntoTokens {
+        let this = self.value_to_program(ctx);
+        quote!( &(#this) )
+    }
+    fn box_value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, V> + IntoTokens {
         let this = self.value_to_program(ctx);
         quote!(Box::new(#this))
     }
-    fn rc_value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, Self> + IntoTokens {
+    fn rc_value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, V> + IntoTokens {
         let this = self.value_to_program(ctx);
         quote!(::std::rc::Rc::new(#this))
     }
-    fn arc_value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, Self> + IntoTokens {
+    fn arc_value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, V> + IntoTokens {
         let this = self.value_to_program(ctx);
         quote!(::std::sync::Arc::new(#this))
     }
 }
 
-pub(crate) trait ValueNotFromInput: Value<Type: TypeNonGeneric> {
+pub(crate) trait ValueNotFromInput: Value<Type = Self::TypeNonGeneric> {
+    type TypeNonGeneric: TypeNonGeneric;
     fn is_unreachable(&self) -> bool;
+    fn ref_value_not_from_input_to_into_tokens(&self) -> impl IntoTokens;
+    fn box_value_not_from_input_to_into_tokens(&self) -> impl IntoTokens;
+    fn rc_value_not_from_input_to_into_tokens(&self) -> impl IntoTokens;
+    fn arc_value_not_from_input_to_into_tokens(&self) -> impl IntoTokens;
+}
 
+pub(crate) trait ValueNotFromInputSized:
+    Value<Type = Self::TypeNonGenericSized>
+    + ValueSized<TypeSized = Self::TypeNonGenericSized>
+    + ValueNotFromInput<TypeNonGeneric = Self::TypeNonGenericSized>
+{
+    type TypeNonGenericSized: TypeNonGenericSized;
     fn value_not_from_input_to_into_tokens(&self) -> impl IntoTokens;
-
-    fn ref_value_not_from_input_to_into_tokens(&self) -> impl IntoTokens {
-        let this = self.value_not_from_input_to_into_tokens();
-        quote!(&(#this))
-    }
-
-    fn box_value_not_from_input_to_into_tokens(&self) -> impl IntoTokens {
-        let this = self.value_not_from_input_to_into_tokens();
-        quote!(Box::new(#this))
-    }
-    fn rc_value_not_from_input_to_into_tokens(&self) -> impl IntoTokens {
-        let this = self.value_not_from_input_to_into_tokens();
-        quote!(::std::rc::Rc::new(#this))
-    }
-    fn arc_value_not_from_input_to_into_tokens(&self) -> impl IntoTokens {
-        let this = self.value_not_from_input_to_into_tokens();
-        quote!(::std::sync::Arc::new(#this))
-    }
 }
 
 #[derive(Debug, Clone, Copy, Arbitrary)]
@@ -235,15 +299,27 @@ impl_many!({
             self.value_to_program(ctx)
         }
 
+        impl_pointer_value_to_program! {'_}
+    }
+
+    impl ValueSized for Finite<F> {
+        type TypeSized = Self::Type;
         fn value_to_program(&self, _: &mut ProgramContext) -> impl use<'_> + IntoTokens {
             self.value_not_from_input_to_into_tokens()
         }
     }
 
     impl ValueNotFromInput for Finite<F> {
+        type TypeNonGeneric = Self::Type;
         fn is_unreachable(&self) -> bool {
             false
         }
+
+        impl_pointer_value_not_from_input_to_into_tokens! {}
+    }
+
+    impl ValueNotFromInputSized for Finite<F> {
+        type TypeNonGenericSized = Self::Type;
         fn value_not_from_input_to_into_tokens(&self) -> impl IntoTokens {
             let float = make_literal(self.0);
             let new_method = finite_new_method!();
@@ -253,6 +329,7 @@ impl_many!({
 
     impl Type for TypeOfFiniteFloat {
         crate::types::impl_type_for_non_generic! {}
+        crate::types::impl_type_for_sized! {}
     }
 
     impl TypeNonGenericIntoTypeWithInto for TypeOfFiniteFloat {}
@@ -263,6 +340,15 @@ impl_many!({
             let ty = ty!();
             quote!( ::cjson::values::Finite<#ty> )
         }
+        type TopLevelInputTypeNonGeneric = Self::TopLevelInputType;
+    }
+
+    impl TypeSized for TypeOfFiniteFloat {
+        type ValueMaybeFromInputSized = Self::ValueMaybeFromInput;
+        type NonGenericSized = Self::NonGeneric;
+    }
+    impl TypeNonGenericSized for TypeOfFiniteFloat {
+        type ValueNotFromInputSized = Self::ValueNotFromInput;
     }
 });
 
@@ -326,7 +412,7 @@ impl<T: Type> Value for ValueFromInput<T> {
 #[derive(Debug, Clone, Arbitrary)]
 #[arbitrary(bound = "V: Value")]
 pub(crate) enum ValueTopLevelMaybeFromInput<V: Value> {
-    TopLevelFromInput(ValueFromInput<V::Type>),
+    TopLevelFromInput(ValueFromInput<<V::Type as Type>::TopLevelInputType>),
     TopLevelNotFromInput(V),
 }
 
@@ -334,7 +420,7 @@ impl<V: Value> Value for ValueTopLevelMaybeFromInput<V> {
     type Type = V::Type;
     fn ty(&self) -> Self::Type {
         match self {
-            Self::TopLevelFromInput(val) => val.ty().clone(),
+            Self::TopLevelFromInput(val) => <V::Type>::type_from_top_level_input(val.as_type()),
             Self::TopLevelNotFromInput(val) => val.ty(),
         }
     }
@@ -343,7 +429,8 @@ impl<V: Value> Value for ValueTopLevelMaybeFromInput<V> {
         u: &mut arbitrary::Unstructured<'_>,
     ) -> arbitrary::Result<Self> {
         if u.arbitrary::<bool>()? {
-            Ok(Self::TopLevelFromInput(ValueFromInput::new(ty.clone())))
+            let ty = <V::Type>::type_into_top_level_input(ty);
+            Ok(Self::TopLevelFromInput(ValueFromInput::new(ty)))
         } else {
             V::arbitrary_value_of_type(ty, u).map(Self::TopLevelNotFromInput)
         }
@@ -358,6 +445,68 @@ impl<V: Value> Value for ValueTopLevelMaybeFromInput<V> {
             }
         }
     }
+
+    fn ref_value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, V> + IntoTokens {
+        match self {
+            ValueTopLevelMaybeFromInput::TopLevelFromInput(val) => {
+                let ty = val.as_type().type_to_program(ctx);
+                let val = val.value_to_program(ctx);
+
+                quote!( ::std::borrow::Borrow::<#ty>::borrow(&(#val)) ).into_token_stream2()
+            }
+            ValueTopLevelMaybeFromInput::TopLevelNotFromInput(val) => {
+                val.ref_value_to_program(ctx).into_token_stream2()
+            }
+        }
+    }
+
+    fn box_value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, V> + IntoTokens {
+        match self {
+            ValueTopLevelMaybeFromInput::TopLevelFromInput(val) => {
+                let ty = val.as_type().type_to_program(ctx);
+                let val = val.value_to_program(ctx);
+
+                quote!( ::std::convert::Into::<Box<#ty>>::into(#val) ).into_token_stream2()
+            }
+            ValueTopLevelMaybeFromInput::TopLevelNotFromInput(val) => {
+                val.box_value_to_program(ctx).into_token_stream2()
+            }
+        }
+    }
+
+    fn rc_value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, V> + IntoTokens {
+        match self {
+            ValueTopLevelMaybeFromInput::TopLevelFromInput(val) => {
+                let ty = val.as_type().type_to_program(ctx);
+                let val = val.value_to_program(ctx);
+
+                quote!( ::std::convert::Into::<::std::rc::Rc<#ty>>::into(#val) )
+                    .into_token_stream2()
+            }
+            ValueTopLevelMaybeFromInput::TopLevelNotFromInput(val) => {
+                val.rc_value_to_program(ctx).into_token_stream2()
+            }
+        }
+    }
+
+    fn arc_value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, V> + IntoTokens {
+        match self {
+            ValueTopLevelMaybeFromInput::TopLevelFromInput(val) => {
+                let ty = val.as_type().type_to_program(ctx);
+                let val = val.value_to_program(ctx);
+
+                quote!( ::std::convert::Into::<::std::arc::Arc<#ty>>::into(#val) )
+                    .into_token_stream2()
+            }
+            ValueTopLevelMaybeFromInput::TopLevelNotFromInput(val) => {
+                val.arc_value_to_program(ctx).into_token_stream2()
+            }
+        }
+    }
+}
+
+impl<V: ValueSized> ValueSized for ValueTopLevelMaybeFromInput<V> {
+    type TypeSized = V::TypeSized;
     fn value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, V> + IntoTokens {
         match self {
             ValueTopLevelMaybeFromInput::TopLevelFromInput(val) => {
@@ -390,24 +539,24 @@ pub(crate) struct ValueOfRc<V: Value>(pub V);
 pub(crate) struct ValueOfArc<V: Value>(pub V);
 
 #[derive(Debug, Clone, Copy, Arbitrary)]
-#[arbitrary(bound = "V: Value")]
-pub(crate) struct ValueOfCJsonEither<V: Value> {
+#[arbitrary(bound = "V: ValueSized")]
+pub(crate) struct ValueOfCJsonEither<V: ValueSized> {
     pub(crate) ty_other: V::Type,
     pub(crate) val: V,
     pub(crate) is_a: bool,
 }
 
 #[derive(Debug, Clone, Copy, Arbitrary)]
-#[arbitrary(bound = "V: Value")]
-pub(crate) struct ValueOfExternEither<V: Value> {
+#[arbitrary(bound = "V: ValueSized")]
+pub(crate) struct ValueOfExternEither<V: ValueSized> {
     pub(crate) ty_other: V::Type,
     pub(crate) val: V,
     pub(crate) is_a: bool,
 }
 
 #[derive(Debug, Clone, Copy, Arbitrary)]
-#[arbitrary(bound = "V: Value")]
-pub(crate) enum ValueOfOption<V: Value> {
+#[arbitrary(bound = "V: ValueSized")]
+pub(crate) enum ValueOfOption<V: ValueSized> {
     Some(V),
     None { ty_some: V::Type },
 }
@@ -417,8 +566,6 @@ mod option;
 #[derive(Debug, Clone, Copy, Arbitrary)]
 #[arbitrary(bound = "V: Value")]
 pub(crate) struct ValueOfRef<V: Value>(pub V);
-
-mod r#ref;
 
 pub(crate) fn cannot_initiate(msg: &str) -> typed_quote::Never {
     panic!("cannot initiate {msg}")

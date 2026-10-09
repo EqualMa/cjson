@@ -62,7 +62,7 @@ fuzz_target!(|sample: ::cjson_fuzz::json_write::Sample| {
         .stderr(Stdio::null())
         .arg("test")
         .arg("--package")
-        .arg("fuzz-tests")
+        .arg("cjson-fuzz-tests")
         .arg("--test")
         .arg(test_name)
         .arg("--release") // TODO: release only if stack overflow

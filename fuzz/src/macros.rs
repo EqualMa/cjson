@@ -6,7 +6,7 @@ use crate::{
     program::ProgramContext,
     traits::{self, Trait},
     types::Type,
-    values::{JsonNumber, Value},
+    values::{JsonNumber, Value, ValueSized as _},
 };
 
 use self::maybe_with_trailing_punct::{MaybeWithTrailingComma, MaybeWithTrailingSemicolon};

@@ -6,12 +6,12 @@ use typed_quote::{IntoTokens, quote};
 use crate::{
     program::ProgramContext,
     types::{Type, TypeNonGeneric, TypeOfOption},
-    values::{Value, ValueNotFromInput},
+    values::{Value, ValueNotFromInput, ValueNotFromInputSized, ValueSized},
 };
 
 use super::ValueOfOption;
 
-impl<V: Value> ValueOfOption<V> {
+impl<V: ValueSized> ValueOfOption<V> {
     fn ty_some(&self) -> Cow<'_, V::Type> {
         match self {
             ValueOfOption::Some(val) => Cow::Owned(val.ty()),
@@ -37,7 +37,7 @@ impl<V: Value> ValueOfOption<V> {
     }
 }
 
-impl<V: Value> Value for ValueOfOption<V> {
+impl<V: ValueSized> Value for ValueOfOption<V> {
     type Type = TypeOfOption<V::Type>;
 
     fn ty(&self) -> Self::Type {
@@ -61,18 +61,30 @@ impl<V: Value> Value for ValueOfOption<V> {
         self.to_code(ctx, V::value_to_serde)
     }
 
+    impl_pointer_value_to_program! {'_, V}
+}
+
+impl<V: ValueSized> ValueSized for ValueOfOption<V> {
+    type TypeSized = Self::Type;
     fn value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, V> + IntoTokens {
         self.to_code(ctx, V::value_to_program)
     }
 }
 
-impl<V: ValueNotFromInput> ValueNotFromInput for ValueOfOption<V> {
+impl<V: ValueNotFromInputSized> ValueNotFromInput for ValueOfOption<V> {
+    type TypeNonGeneric = TypeOfOption<V::TypeNonGeneric>;
     fn is_unreachable(&self) -> bool {
         match self {
             ValueOfOption::Some(v) => v.is_unreachable(),
             ValueOfOption::None { ty_some: _ } => false,
         }
     }
+
+    impl_pointer_value_not_from_input_to_into_tokens! {}
+}
+
+impl<V: ValueNotFromInputSized> ValueNotFromInputSized for ValueOfOption<V> {
+    type TypeNonGenericSized = Self::TypeNonGeneric;
     fn value_not_from_input_to_into_tokens(&self) -> impl IntoTokens {
         match self {
             ValueOfOption::Some(val) => {
