@@ -84,7 +84,21 @@ impl<V: ValueSized> Value for ValueOfVec<V> {
     }
 
     fn value_to_serde(&self, ctx: &mut ProgramContext) -> impl use<'_, V> + IntoTokens {
-        self.to_code(ctx, V::value_to_serde)
+        if self.values.is_empty() {
+            quote!(Vec::<::serde_json::Value>::new()).into_token_stream2()
+        } else {
+            let values = IterTokens(self.values.iter().map(|v| {
+                let v = V::value_to_serde_json_value(v, ctx);
+                quote!(#v ,)
+            }))
+            .into_token_stream2();
+            quote!(vec![#values]).into_token_stream2()
+        }
+    }
+
+    fn value_to_serde_json_value(&self, ctx: &mut ProgramContext) -> impl use<'_, V> + IntoTokens {
+        let vec = self.value_to_serde(ctx);
+        quote!( ::serde_json::Value::Array(#vec) )
     }
 
     impl_pointer_value_to_program! {'_, V}

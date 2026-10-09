@@ -1,6 +1,6 @@
 use arbitrary::Arbitrary;
 use proc_macro2::TokenStream;
-use typed_quote::{IntoTokenTree, IntoTokens, quote, tokens::IterTokens};
+use typed_quote::{IntoTokens, quote, tokens::IterTokens};
 
 use crate::{
     program::ProgramContext,
@@ -31,8 +31,11 @@ impl ToProgram for JsonWriteSource {
 }
 
 impl JsonWriteSource {
-    pub(crate) fn to_serde(&self, ctx: &mut ProgramContext) -> impl use<'_> + IntoTokens {
-        self.json.to_serde(ctx)
+    pub(crate) fn to_serde_json_value(
+        &self,
+        ctx: &mut ProgramContext,
+    ) -> impl use<'_> + IntoTokens {
+        self.json.to_serde_json_value(ctx)
     }
 }
 
@@ -54,14 +57,22 @@ impl ToProgram for MacroJson {
 }
 
 impl MacroJson {
-    fn to_serde(&self, ctx: &mut ProgramContext) -> impl use<'_> + IntoTokens {
-        match &self.0 {
+    fn to_serde_json_value(&self, ctx: &mut ProgramContext) -> impl use<'_> + IntoTokens {
+        let val_ser = match &self.0 {
             MacroJsonInner::Literal(this) => this.to_token_stream2(),
             MacroJsonInner::WellKnownIdent(this) => this.to_serde().into_token_stream2(),
-            MacroJsonInner::Array(this) => this.to_serde(ctx).into_token_stream2(),
-            MacroJsonInner::Object(this) => this.to_serde(ctx).into_token_stream2(),
-            MacroJsonInner::RuntimeValue(this) => this.to_serde(ctx).into_token_stream2(),
-        }
+            MacroJsonInner::Array(this) => {
+                return this.to_serde_json_value(ctx).into_token_stream2();
+            }
+            MacroJsonInner::Object(this) => {
+                return this.to_serde_json_value(ctx).into_token_stream2();
+            }
+            MacroJsonInner::RuntimeValue(this) => {
+                return this.to_serde_json_value(ctx).into_token_stream2();
+            }
+        };
+
+        quote!( ::serde_json::to_value(&(#val_ser)).unwrap() ).into_token_stream2()
     }
 }
 
@@ -104,11 +115,10 @@ impl MacroJsonArray {
                 .into_token_stream2()
             }
             MacroJsonArraySegment::Item(val) => {
-                let val = val.to_serde(ctx);
-                quote!({
-                    let val = #val;
-                    arr.push(::serde_json::to_value(&val).unwrap());
-                })
+                let val = val.to_serde_json_value(ctx);
+                quote!(
+                    arr.push(#val);
+                )
                 .into_token_stream2()
             }
         }));
@@ -118,6 +128,11 @@ impl MacroJsonArray {
             arr
         })
         .into_token_stream2()
+    }
+
+    fn to_serde_json_value(&self, ctx: &mut ProgramContext) -> impl use<'_> + IntoTokens {
+        let vec = self.to_serde(ctx);
+        quote!( ::serde_json::Value::Array(#vec) )
     }
 }
 
@@ -166,7 +181,7 @@ impl MacroJsonObject {
             }
             MacroJsonObjectSegment::Kv(MacroJsonObjectKv { key, value }) => {
                 let key = key.to_serde(ctx);
-                let value = value.to_serde(ctx);
+                let value = value.to_serde_json_value(ctx);
                 quote!({
                     let key = #key;
                     let value = #value;
@@ -176,7 +191,6 @@ impl MacroJsonObject {
                         panic!("invalid key: {key:?}")
                     };
 
-                    let value = ::serde_json::to_value(&value).unwrap();
                     obj.insert(key, value);
                 })
                 .into_token_stream2()
@@ -188,6 +202,11 @@ impl MacroJsonObject {
             obj
         })
         .into_token_stream2()
+    }
+
+    fn to_serde_json_value(&self, ctx: &mut ProgramContext) -> impl use<'_> + IntoTokens {
+        let obj = self.to_serde(ctx);
+        quote!( ::serde_json::Value::Object(#obj) )
     }
 }
 
@@ -312,9 +331,8 @@ impl MacroJsonRuntimeValue {
         quote!( (#val) #as_ty )
     }
 
-    fn to_serde(&self, ctx: &mut ProgramContext) -> impl IntoTokens {
-        let val = self.value.value_to_serde(ctx);
-        val
+    fn to_serde_json_value(&self, ctx: &mut ProgramContext) -> impl IntoTokens {
+        self.value.value_to_serde_json_value(ctx)
     }
 }
 

@@ -142,6 +142,17 @@ impl<V: ValueSized> Value for ValueOfArray<V> {
         }
     }
 
+    fn value_to_serde_json_value(&self, ctx: &mut ProgramContext) -> impl use<'_, V> + IntoTokens {
+        match self {
+            ValueOfArray::AllFromInput(this) => {
+                this.value_to_serde_json_value(ctx).into_token_stream2()
+            }
+            ValueOfArray::NotAllFromInput(this) => {
+                this.value_to_serde_json_value(ctx).into_token_stream2()
+            }
+        }
+    }
+
     impl_pointer_value_to_program! {'_, V}
 }
 
@@ -179,7 +190,20 @@ impl<V: ValueSized> Value for ValueOfArrayTopLevelNotFromInput<V> {
     }
 
     fn value_to_serde(&self, ctx: &mut ProgramContext) -> impl use<'_, V> + IntoTokens {
-        self.to_code(ctx, V::value_to_serde)
+        if self.values.is_empty() {
+            quote!([] as [::serde_json::Value; 0]).into_token_stream2()
+        } else {
+            let values = IterTokens(self.values.iter().map(|v| {
+                let v = V::value_to_serde_json_value(v, ctx);
+                quote!( #v , )
+            }));
+            quote!([#values]).into_token_stream2()
+        }
+    }
+
+    fn value_to_serde_json_value(&self, ctx: &mut ProgramContext) -> impl use<'_, V> + IntoTokens {
+        let arr = self.value_to_serde(ctx);
+        quote!( ::serde_json::Value::Array(From::from(#arr)) )
     }
 
     impl_pointer_value_to_program! {'_, V}

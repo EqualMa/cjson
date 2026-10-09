@@ -107,8 +107,13 @@ impl<V: ValueSized> Value for ValueOfSlice<V> {
     }
 
     fn value_to_serde(&self, ctx: &mut ProgramContext) -> impl use<'_, V> + IntoTokens {
-        let arr = self.val_array().value_to_serde(ctx).into_token_stream2();
-        quote!( &(#arr) as &[_] )
+        self.val_array().value_to_serde(ctx).into_token_stream2()
+    }
+
+    fn value_to_serde_json_value(&self, ctx: &mut ProgramContext) -> impl use<'_, V> + IntoTokens {
+        self.val_array()
+            .value_to_serde_json_value(ctx)
+            .into_token_stream2()
     }
 
     fn ref_value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, V> + IntoTokens {

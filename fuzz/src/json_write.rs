@@ -32,7 +32,7 @@ impl Arbitrary<'_> for Sample {
         let ref mut ctx = ProgramContext::arbitrary(u)?;
 
         let json_write_source = json.to_program(ctx);
-        let json_from_serde = json.to_serde(ctx);
+        let json_from_serde = json.to_serde_json_value(ctx);
         let ref fn_name = Ident::new(
             &format!("json_{}", ctx.prefix_lowercase()),
             Span::call_site(),
@@ -76,8 +76,7 @@ impl Arbitrary<'_> for Sample {
 
         let ts = quote!(
             fn #fn_name #fn_sig {
-                let json_serde = #json_from_serde;
-                let json_from_serde = ::serde_json::to_value(&json_serde).unwrap();
+                let json_from_serde = #json_from_serde;
                 let json_from_cjson = ::cjson::json_to_string!(#json_write_source);
                 assert_eq!(
                     ::serde_json::from_str::<::serde_json::Value>(&json_from_cjson).unwrap(),

@@ -72,6 +72,13 @@ pub(crate) trait Value: CommonTraits {
     ) -> arbitrary::Result<Self>;
 
     fn value_to_serde(&self, ctx: &mut ProgramContext) -> impl use<'_, Self> + IntoTokens;
+    fn value_to_serde_json_value(
+        &self,
+        ctx: &mut ProgramContext,
+    ) -> impl use<'_, Self> + IntoTokens {
+        let val = self.value_to_serde(ctx);
+        quote!( ::serde_json::to_value(&(#val)).unwrap() )
+    }
 
     fn ref_value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, Self> + IntoTokens;
     fn box_value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, Self> + IntoTokens;
