@@ -16,6 +16,7 @@ typed-quote = { version = "0.1.1", features = ["proc-macro2"] }
 data-encoding = "2.11.1"
 
 tempfile = "3"
+parking_lot = "0.12.5"
 
 [[bin]]
 name = "json-write"

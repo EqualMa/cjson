@@ -8,6 +8,7 @@ use std::{
     sync::LazyLock,
 };
 
+use cjson_fuzz::fuzz_helpers::CargoTargetLock;
 use libfuzzer_sys::fuzz_target;
 
 static CARGO_MANIFEST_DIR: LazyLock<OsString> =
@@ -15,13 +16,13 @@ static CARGO_MANIFEST_DIR: LazyLock<OsString> =
 
 thread_local!(
     static KEEP_FILE: bool = std::env::var_os("CJSON_FUZZ_TEST_KEEP_FILE").is_some();
-    static CONTINUE_WITH_ERROR: bool =
-        std::env::var_os("CJSON_FUZZ_TEST_CONTINUE_WITH_ERROR").is_some();
 );
 
 thread_local!(
     static PATH: OsString = std::env::var_os("PATH").unwrap_or_default();
 );
+
+static CARGO_TARGET_LOCK: CargoTargetLock = CargoTargetLock::new();
 
 fuzz_target!(|sample: ::cjson_fuzz::json_write::Sample| {
     let code = sample.code_to_string();
@@ -52,9 +53,11 @@ fuzz_target!(|sample: ::cjson_fuzz::json_write::Sample| {
         PATH.with(|path| cmd.env("PATH", path));
         let status = cmd.status();
         if !status.as_ref().is_ok_and(|s| s.success()) {
-            eprintln!("[warning] rustfmt fails with {status:?}")
+            eprintln!("[warning] rustfmt failed with {status:?}")
         }
     }
+
+    let lock_read_cargo_target = CARGO_TARGET_LOCK.hold(|| cargo_clean(workspace));
 
     let mut cmd = Command::new("cargo");
     cmd.stdin(Stdio::null())
@@ -74,11 +77,31 @@ fuzz_target!(|sample: ::cjson_fuzz::json_write::Sample| {
 
     let status = cmd.status().unwrap();
 
+    drop(lock_read_cargo_target);
+
     if !status.success() {
-        if CONTINUE_WITH_ERROR.with(|v| *v) {
-            file.disable_cleanup(true)
-        } else {
-            panic!("error with {status}")
-        }
+        file.disable_cleanup(true);
+
+        panic!("error with {status}")
     }
 });
+
+fn cargo_clean(workspace: impl AsRef<Path>) {
+    let mut cmd = Command::new("cargo");
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .arg("clean")
+        .arg("--package")
+        .arg("cjson-fuzz-tests")
+        .arg("--release") // TODO: release only if stack overflow
+        .env_clear()
+        .current_dir(workspace);
+    PATH.with(|path| cmd.env("PATH", path));
+
+    let status = cmd.status();
+
+    if !status.as_ref().is_ok_and(|s| s.success()) {
+        eprintln!("[warning] cargo clean failed with {status:?}")
+    }
+}
