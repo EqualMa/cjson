@@ -3,7 +3,10 @@ use typed_quote::{IntoTokens, quote, tokens::IterTokens};
 
 use crate::{
     program::ProgramContext,
-    types::{Type, TypeNonGeneric, TypeNonGenericIntoType, TypeNonGenericSized, TypeSized},
+    types::{
+        Type, TypeNonGeneric, TypeNonGenericIntoType, TypeNonGenericSized, TypeSized,
+        impl_type_of_array::ValueOfArrayTopLevelNotFromInput,
+    },
     values::{
         Value, ValueNotFromInput, ValueNotFromInputSized, ValueSized, ValueTopLevelMaybeFromInput,
         impl_pointer_value_not_from_input_to_into_tokens, impl_pointer_value_to_program,
@@ -52,11 +55,26 @@ impl<TT: TypeSized> TypeNonGenericIntoType<TypeOfVec<TT>> for TypeOfVec<TT::NonG
     }
 }
 
-#[derive(Debug, Clone, Arbitrary)]
-#[arbitrary(bound = "V: ValueSized")]
+#[derive(Debug, Clone)]
 pub(crate) struct ValueOfVec<V: ValueSized> {
     ty_item: V::Type,
     values: Vec<V>,
+}
+
+impl<V: ValueSized> Arbitrary<'_> for ValueOfVec<V> {
+    fn arbitrary(u: &mut arbitrary::Unstructured<'_>) -> arbitrary::Result<Self> {
+        ValueOfArrayTopLevelNotFromInput::<V>::arbitrary(u).map(From::from)
+    }
+    fn size_hint(depth: usize) -> (usize, Option<usize>) {
+        ValueOfArrayTopLevelNotFromInput::<V>::size_hint(depth)
+    }
+}
+
+impl<V: ValueSized> From<ValueOfArrayTopLevelNotFromInput<V>> for ValueOfVec<V> {
+    fn from(val_array: ValueOfArrayTopLevelNotFromInput<V>) -> Self {
+        let (ty_item, values) = val_array.unwrap_inner();
+        Self { ty_item, values }
+    }
 }
 
 impl<V: ValueSized> Value for ValueOfVec<V> {
