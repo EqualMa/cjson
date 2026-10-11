@@ -3,18 +3,22 @@ use proc_macro2::{Ident, Span, TokenStream};
 use typed_quote::{Either, IntoTokens, quote, tokens::IterTokens};
 
 use crate::{
-    macros::ToProgram,
+    macros::{JsonWriteSource, ToProgram},
     program::{ProgramContext, SampleInputs},
 };
 
 pub struct Sample {
     code: TokenStream,
+    json_write_source: JsonWriteSource,
+    program_context: ProgramContext,
 }
 
 impl std::fmt::Debug for Sample {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Sample")
             .field("code", &self.code.to_string())
+            .field("json_write_source", &self.json_write_source)
+            .field("program_context", &self.program_context)
             .finish()
     }
 }
@@ -27,9 +31,10 @@ impl Sample {
 
 impl Arbitrary<'_> for Sample {
     fn arbitrary(u: &mut arbitrary::Unstructured<'_>) -> arbitrary::Result<Self> {
-        let json = crate::macros::JsonWriteSource::arbitrary(u)?;
+        let json = JsonWriteSource::arbitrary(u)?;
 
-        let ref mut ctx = ProgramContext::arbitrary(u)?;
+        let mut ctx_owned = ProgramContext::arbitrary(u)?;
+        let ref mut ctx = ctx_owned;
 
         let json_write_source = json.to_program(ctx);
         let json_from_serde = json.to_serde_json_value(ctx);
@@ -91,6 +96,8 @@ impl Arbitrary<'_> for Sample {
 
         Ok(Self {
             code: ts.into_token_stream2(),
+            json_write_source: json,
+            program_context: ctx_owned,
         })
     }
 

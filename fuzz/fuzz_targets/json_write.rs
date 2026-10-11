@@ -82,7 +82,7 @@ fuzz_target!(|sample: ::cjson_fuzz::json_write::Sample| {
     if !status.success() {
         file.disable_cleanup(true);
 
-        panic!("error with {status}")
+        panic!("error with {status}\n{sample:#?}")
     }
 });
 

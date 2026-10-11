@@ -552,11 +552,6 @@ macro_rules! define {
                 fn ty(&self) -> Self::Type {
                     match self {
                         Self::__FromInput(val) => TraitTypes::__Generic(
-                            // expand_if_else!(
-                            //     [$($TraitNameForSized)?] // missing $TraitNameForSized means $TraitName is Sized
-                            //     {val.ty().with_maybe_sized_bounds()}
-                            //     {val.ty().clone()}
-                            // )
                             val.ty().clone()
                         ),
                         $(

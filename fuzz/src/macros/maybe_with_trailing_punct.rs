@@ -8,7 +8,7 @@ pub(crate) trait Punct: Default {
     fn to_punct(&self) -> impl ToTokens;
 }
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub(crate) struct Comma;
 
 impl Punct for Comma {
@@ -17,7 +17,7 @@ impl Punct for Comma {
     }
 }
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub(crate) struct Semicolon;
 
 impl Punct for Semicolon {
@@ -29,6 +29,7 @@ impl Punct for Semicolon {
 pub(crate) type MaybeWithTrailingComma<T> = MaybeWithTrailing<T, Comma>;
 pub(crate) type MaybeWithTrailingSemicolon<T> = MaybeWithTrailing<T, Semicolon>;
 
+#[derive(Debug)]
 pub(crate) struct MaybeWithTrailing<T, P> {
     segments: Vec<T>,
     /// Asserts `!(segments.is_empty() && trailing_comma)`

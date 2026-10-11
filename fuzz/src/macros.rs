@@ -19,7 +19,7 @@ pub(crate) trait ToProgram {
     fn to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, Self> + IntoTokens;
 }
 
-#[derive(Arbitrary)]
+#[derive(Debug, Arbitrary)]
 pub(crate) struct JsonWriteSource {
     json: MacroJson,
 }
@@ -39,7 +39,7 @@ impl JsonWriteSource {
     }
 }
 
-#[derive(Arbitrary)]
+#[derive(Debug, Arbitrary)]
 pub(crate) struct MacroJson(MacroJsonInner);
 
 impl ToProgram for MacroJson {
@@ -76,7 +76,7 @@ impl MacroJson {
     }
 }
 
-#[derive(Arbitrary)]
+#[derive(Debug, Arbitrary)]
 enum MacroJsonInner {
     Literal(Literal),
     WellKnownIdent(WellKnownIdent),
@@ -87,7 +87,7 @@ enum MacroJsonInner {
     // well known macro
 }
 
-#[derive(Arbitrary)]
+#[derive(Debug, Arbitrary)]
 struct MacroJsonArray(MaybeWithTrailingComma<MacroJsonArraySegment>);
 
 impl ToProgram for MacroJsonArray {
@@ -136,7 +136,7 @@ impl MacroJsonArray {
     }
 }
 
-#[derive(Arbitrary)]
+#[derive(Debug, Arbitrary)]
 enum MacroJsonArraySegment {
     Expand(MacroJsonArray),
     Item(MacroJson),
@@ -154,7 +154,7 @@ impl ToProgram for MacroJsonArraySegment {
     }
 }
 
-#[derive(Arbitrary)]
+#[derive(Debug, Arbitrary)]
 struct MacroJsonObject(MaybeWithTrailingSemicolon<MacroJsonObjectSegment>);
 
 impl ToProgram for MacroJsonObject {
@@ -210,7 +210,7 @@ impl MacroJsonObject {
     }
 }
 
-#[derive(Arbitrary)]
+#[derive(Debug, Arbitrary)]
 enum MacroJsonObjectSegment {
     Expand(MacroJsonObject),
     // ExpandRuntime(), // TODO:
@@ -229,7 +229,7 @@ impl ToProgram for MacroJsonObjectSegment {
     }
 }
 
-#[derive(Arbitrary)]
+#[derive(Debug, Arbitrary)]
 struct MacroJsonObjectKv {
     key: MacroJsonObjectKey,
     value: MacroJson,
@@ -244,7 +244,7 @@ impl ToProgram for MacroJsonObjectKv {
     }
 }
 
-#[derive(Arbitrary)]
+#[derive(Debug, Arbitrary)]
 enum MacroJsonObjectKey {
     StringLiteral(StringLiteral),
     // TODO: (runtime_key) as RuntimeKeyType
@@ -269,7 +269,7 @@ impl MacroJsonObjectKey {
     }
 }
 
-#[derive(Arbitrary)]
+#[derive(Debug, Arbitrary)]
 enum Literal {
     Bool(bool),
     Number(JsonNumber),
@@ -291,7 +291,7 @@ impl Literal {
     }
 }
 
-#[derive(Arbitrary)]
+#[derive(Debug, Arbitrary)]
 enum WellKnownIdent {
     Null,
 }
@@ -317,6 +317,9 @@ struct MacroJsonRuntimeValue {
 
 impl MacroJsonRuntimeValue {
     fn to_program(&self, ctx: &mut ProgramContext) -> impl IntoTokens {
+        let ty = self.value.ty();
+        let ty = ty.type_to_program(ctx);
+
         let val = self.value.value_to_program(ctx);
 
         let ty;
@@ -336,7 +339,7 @@ impl MacroJsonRuntimeValue {
     }
 }
 
-#[derive(Arbitrary)]
+#[derive(Debug, Arbitrary)]
 struct StringLiteral(String);
 impl StringLiteral {
     fn to_literal2(&self) -> proc_macro2::Literal {
