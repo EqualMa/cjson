@@ -502,7 +502,7 @@ impl<V: Value> Value for ValueTopLevelMaybeFromInput<V> {
                 let ty = val.as_type().type_to_program(ctx);
                 let val = val.value_to_program(ctx);
 
-                quote!( ::std::convert::Into::<::std::arc::Arc<#ty>>::into(#val) )
+                quote!( ::std::convert::Into::<::std::sync::Arc<#ty>>::into(#val) )
                     .into_token_stream2()
             }
             ValueTopLevelMaybeFromInput::TopLevelNotFromInput(val) => {
