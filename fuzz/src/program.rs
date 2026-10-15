@@ -23,11 +23,7 @@ impl Arbitrary<'_> for ProgramContext {
             prefix.make_ascii_lowercase();
             prefix
         };
-        Ok(Self {
-            prefix_lowercase,
-            generic_types: Vec::new(),
-            args: Vec::new(),
-        })
+        Ok(Self::new_with_prefix_lowercase(prefix_lowercase))
     }
 
     fn size_hint(_depth: usize) -> (usize, Option<usize>) {
@@ -35,10 +31,14 @@ impl Arbitrary<'_> for ProgramContext {
     }
 }
 
-#[derive(Debug)]
-pub(crate) struct ProgramContextMakingGenericsConcrete<'a> {
-    ctx: &'a ProgramContext,
-    generic_types_made_concrete: Vec<Option<GenericTypeMadeConcrete>>,
+impl ProgramContext {
+    pub(crate) fn new_with_prefix_lowercase(prefix_lowercase: String) -> Self {
+        Self {
+            prefix_lowercase,
+            generic_types: Vec::new(),
+            args: Vec::new(),
+        }
+    }
 }
 
 pub(crate) struct ConcreteTypes {
@@ -178,24 +178,12 @@ impl ProgramContext {
         u: &mut arbitrary::Unstructured<'_>,
     ) -> arbitrary::Result<SampleInputs> {
         let generic_types_len = self.generic_types.len();
-        let mut ctx = ProgramContextMakingGenericsConcrete {
-            ctx: self,
-            generic_types_made_concrete: (0..generic_types_len).map(|_| None).collect(),
-        };
-
-        for i in 0..generic_types_len {
-            if ctx.generic_types_made_concrete[i].is_none() {
-                let ct = (self.generic_types[i].sample_ty)(u)?;
-                ctx.generic_types_made_concrete[i] = Some(ct);
-            }
-        }
+        let generic_types_made_concrete = (0..generic_types_len)
+            .map(|i| (self.generic_types[i].sample_ty)(u))
+            .collect::<arbitrary::Result<_>>()?;
 
         let generic_types_made_concrete = ConcreteTypes {
-            generic_types_made_concrete: ctx
-                .generic_types_made_concrete
-                .into_iter()
-                .map(|v| v.expect("generic type should have been made concrete"))
-                .collect(),
+            generic_types_made_concrete,
         };
 
         let mut args_contain_unreachable_input = false;
