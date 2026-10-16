@@ -6,33 +6,49 @@ use crate::{generic_type::DefineBounds, types::TypeNonGeneric};
 
 #[derive(Debug)]
 pub(crate) struct ProgramContext {
-    prefix_lowercase: String,
+    prefix_lowercase: NameLowercase,
     generic_types: Vec<GenericType>,
     args: Vec<Arg>,
 }
 
-impl ProgramContext {
-    const BYTES_PREFIX: usize = 8;
+#[derive(Debug, Clone)]
+pub(crate) struct NameLowercase(String);
+
+impl NameLowercase {
+    const DEFAULT_BYTES_LEN: usize = 8;
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl Arbitrary<'_> for NameLowercase {
+    fn arbitrary(u: &mut arbitrary::Unstructured<'_>) -> arbitrary::Result<Self> {
+        let v = u.bytes(Self::DEFAULT_BYTES_LEN)?;
+        let this = {
+            let mut prefix = data_encoding::BASE32_NOPAD.encode(v);
+            prefix.make_ascii_lowercase();
+            prefix
+        };
+        Ok(Self(this))
+    }
+    fn size_hint(depth: usize) -> (usize, Option<usize>) {
+        (Self::DEFAULT_BYTES_LEN, Some(Self::DEFAULT_BYTES_LEN))
+    }
 }
 
 impl Arbitrary<'_> for ProgramContext {
     fn arbitrary(u: &mut arbitrary::Unstructured<'_>) -> arbitrary::Result<Self> {
-        let prefix = u.bytes(Self::BYTES_PREFIX)?;
-        let prefix_lowercase = {
-            let mut prefix = data_encoding::BASE32_NOPAD.encode(prefix);
-            prefix.make_ascii_lowercase();
-            prefix
-        };
-        Ok(Self::new_with_prefix_lowercase(prefix_lowercase))
+        NameLowercase::arbitrary(u).map(Self::new_with_prefix_lowercase)
     }
 
-    fn size_hint(_depth: usize) -> (usize, Option<usize>) {
-        (Self::BYTES_PREFIX, Some(Self::BYTES_PREFIX))
+    fn size_hint(depth: usize) -> (usize, Option<usize>) {
+        NameLowercase::size_hint(depth)
     }
 }
 
 impl ProgramContext {
-    pub(crate) fn new_with_prefix_lowercase(prefix_lowercase: String) -> Self {
+    pub(crate) fn new_with_prefix_lowercase(prefix_lowercase: NameLowercase) -> Self {
         Self {
             prefix_lowercase,
             generic_types: Vec::new(),
@@ -115,7 +131,7 @@ impl ProgramContext {
         sample_ty: SampleTy,
     ) -> DefinedGenericType {
         let index = self.generic_types.len();
-        let name = format!("T{}I{index}", self.prefix_lowercase);
+        let name = format!("T{}I{index}", self.prefix_lowercase.0);
         let name = Ident::new(&name, Span::call_site());
         self.generic_types.push(GenericType {
             name: name.clone(),
@@ -141,7 +157,7 @@ impl ProgramContext {
     }
     fn impl_define_arg(&mut self, ty: TokenStream, sample_value: SampleValue) -> Ident {
         let i = self.args.len();
-        let name = format!("arg_{}_{i}", self.prefix_lowercase);
+        let name = format!("arg_{}_{i}", self.prefix_lowercase.0);
         let name = Ident::new(&name, Span::call_site());
         self.args.push(Arg {
             name: name.clone(),
@@ -151,7 +167,7 @@ impl ProgramContext {
         name
     }
 
-    pub(crate) fn prefix_lowercase(&self) -> &str {
+    pub(crate) fn prefix_lowercase(&self) -> &NameLowercase {
         &self.prefix_lowercase
     }
 
