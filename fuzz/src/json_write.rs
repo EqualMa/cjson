@@ -1,5 +1,5 @@
 use arbitrary::Arbitrary;
-use mutatis::{DefaultMutate, Mutate};
+use mutatis::{DefaultMutate, Mutate, mutators as m};
 use proc_macro2::{Ident, Span, TokenStream};
 use typed_quote::{Either, IntoTokens, quote, tokens::IterTokens};
 
@@ -15,30 +15,13 @@ pub struct Sample {
     groups_of_sample_inputs: Vec<SampleInputs>,
 }
 
-impl DefaultMutate for Sample {
-    type DefaultMutate = SampleDefaultMutate;
-}
-
-#[derive(Debug, Default)]
-pub struct SampleDefaultMutate;
-
-impl Mutate<Sample> for SampleDefaultMutate {
-    fn mutate(
-        &mut self,
-        mutations: &mut mutatis::Candidates<'_>,
-        value: &mut Sample,
-    ) -> mutatis::Result<()> {
-        todo!()
-    }
-}
-
 struct FinalizedProgramContext {
     ctx: ProgramContext,
     json_write_source: TokenStream,
     json_serde: TokenStream,
 }
 
-#[derive(Debug, Arbitrary)]
+#[derive(Debug, Arbitrary, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
 pub(crate) struct SampleProgram {
     pub name_lowercase: NameLowercase,
     pub json_write_source: JsonWriteSource,

@@ -11,7 +11,7 @@ pub(crate) struct ProgramContext {
     args: Vec<Arg>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
 pub(crate) struct NameLowercase(String);
 
 impl NameLowercase {

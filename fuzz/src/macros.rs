@@ -22,7 +22,7 @@ pub(crate) trait ToProgram {
     fn to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, Self> + IntoTokens;
 }
 
-#[derive(Debug, Arbitrary, Mutate)]
+#[derive(Debug, Arbitrary, Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
 pub(crate) struct JsonWriteSource {
     json: MacroJson,
 }
@@ -42,7 +42,7 @@ impl JsonWriteSource {
     }
 }
 
-#[derive(Debug, Arbitrary, Mutate)]
+#[derive(Debug, Arbitrary, Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
 pub(crate) struct MacroJson(MacroJsonInner);
 
 impl ToProgram for MacroJson {
@@ -79,7 +79,7 @@ impl MacroJson {
     }
 }
 
-#[derive(Debug, Arbitrary, Mutate)]
+#[derive(Debug, Arbitrary, Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
 pub(crate) enum MacroJsonInner {
     Literal(Literal),
     WellKnownIdent(WellKnownIdent),
@@ -90,7 +90,7 @@ pub(crate) enum MacroJsonInner {
     // well known macro
 }
 
-#[derive(Debug, Arbitrary)]
+#[derive(Debug, Arbitrary, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
 pub(crate) struct MacroJsonArray(MaybeWithTrailingComma<MacroJsonArraySegment>);
 
 impl ToProgram for MacroJsonArray {
@@ -139,7 +139,7 @@ impl MacroJsonArray {
     }
 }
 
-#[derive(Debug, Arbitrary, Mutate)]
+#[derive(Debug, Arbitrary, Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
 enum MacroJsonArraySegment {
     Expand(MacroJsonArray),
     Item(MacroJson),
@@ -157,7 +157,7 @@ impl ToProgram for MacroJsonArraySegment {
     }
 }
 
-#[derive(Debug, Arbitrary)]
+#[derive(Debug, Arbitrary, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
 pub(crate) struct MacroJsonObject(MaybeWithTrailingSemicolon<MacroJsonObjectSegment>);
 
 impl ToProgram for MacroJsonObject {
@@ -213,7 +213,7 @@ impl MacroJsonObject {
     }
 }
 
-#[derive(Debug, Arbitrary, Mutate)]
+#[derive(Debug, Arbitrary, Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
 enum MacroJsonObjectSegment {
     Expand(MacroJsonObject),
     // ExpandRuntime(), // TODO:
@@ -232,7 +232,7 @@ impl ToProgram for MacroJsonObjectSegment {
     }
 }
 
-#[derive(Debug, Arbitrary, Mutate)]
+#[derive(Debug, Arbitrary, Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
 struct MacroJsonObjectKv {
     key: MacroJsonObjectKey,
     value: MacroJson,
@@ -247,7 +247,7 @@ impl ToProgram for MacroJsonObjectKv {
     }
 }
 
-#[derive(Debug, Arbitrary, Mutate)]
+#[derive(Debug, Arbitrary, Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
 enum MacroJsonObjectKey {
     StringLiteral(StringLiteral),
     // TODO: (runtime_key) as RuntimeKeyType
@@ -272,7 +272,7 @@ impl MacroJsonObjectKey {
     }
 }
 
-#[derive(Debug, Arbitrary, Mutate)]
+#[derive(Debug, Arbitrary, Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
 pub(crate) enum Literal {
     Bool(bool),
     Number(JsonNumber),
@@ -294,7 +294,7 @@ impl Literal {
     }
 }
 
-#[derive(Debug, Arbitrary, Mutate)]
+#[derive(Debug, Arbitrary, Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
 pub(crate) enum WellKnownIdent {
     Null,
 }
@@ -312,10 +312,18 @@ impl WellKnownIdent {
     }
 }
 
-#[derive(Debug, Clone, Arbitrary, Mutate)]
+#[derive(Debug, Clone, Arbitrary, Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
 pub(crate) struct MacroJsonRuntimeValue {
+    #[cfg_attr(not(remove), borsh(skip))] // TODO: remove
     value: <<traits::IntoJson as Trait>::Types as Type>::ValueMaybeFromInput,
     gen_as_type: bool,
+}
+
+#[cfg(not(remove))] // TODO: remove
+impl Default for <<traits::IntoJson as Trait>::Types as Type>::ValueMaybeFromInput {
+    fn default() -> Self {
+        todo!()
+    }
 }
 
 #[cfg(remove)]
@@ -373,7 +381,7 @@ impl MacroJsonRuntimeValue {
     }
 }
 
-#[derive(Debug, Arbitrary, Mutate)]
+#[derive(Debug, Arbitrary, Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
 pub(crate) struct StringLiteral(String);
 impl StringLiteral {
     fn to_literal2(&self) -> proc_macro2::Literal {

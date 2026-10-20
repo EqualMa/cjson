@@ -11,6 +11,7 @@ cargo-fuzz = true
 libfuzzer-sys = "0.4"
 arbitrary = { version = "1", features = ["derive"] }
 mutatis = { version = "0.5.4", features = ["derive", "alloc"] }
+borsh = { version = "1.8.1", features = ["derive"] }
 indexmap = { version = "2.14.0", features = ["arbitrary"] }
 proc-macro2 = "1.0.107"
 typed-quote = { version = "0.1.1", features = ["proc-macro2"] }

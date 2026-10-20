@@ -147,7 +147,9 @@ pub(crate) trait ValueNotFromInputSized:
     fn value_not_from_input_to_into_tokens(&self) -> impl IntoTokens;
 }
 
-#[derive(Debug, Clone, Copy, Arbitrary, Mutate)]
+#[derive(
+    Debug, Clone, Copy, Arbitrary, Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize,
+)]
 pub(crate) enum JsonNumber {
     Int(Int),
     FiniteFloat(FiniteFloat),
@@ -161,7 +163,9 @@ impl JsonNumber {
     }
 }
 
-#[derive(Debug, Clone, Copy, Arbitrary, Mutate)]
+#[derive(
+    Debug, Clone, Copy, Arbitrary, Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize,
+)]
 pub(crate) enum Int {
     I8(i8),
     I16(i16),
@@ -196,7 +200,9 @@ impl Int {
     }
 }
 
-#[derive(Debug, Clone, Copy, Arbitrary, Mutate)]
+#[derive(
+    Debug, Clone, Copy, Arbitrary, Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize,
+)]
 pub(crate) enum Float {
     F32(f32),
     F64(f64),
@@ -211,8 +217,22 @@ impl Float {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, ::borsh::BorshSerialize)]
 pub(crate) struct FiniteFloat(Float);
+
+impl borsh::BorshDeserialize for FiniteFloat {
+    fn deserialize_reader<R: std::io::prelude::Read>(reader: &mut R) -> std::io::Result<Self> {
+        let f = Float::deserialize_reader(reader)?;
+        if f.is_finite() {
+            Ok(Self(f))
+        } else {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "non-finite float",
+            ))
+        }
+    }
+}
 
 mod mutate_finite_float;
 
