@@ -53,13 +53,16 @@ pub(crate) use {impl_type_for_non_generic, impl_type_for_sized};
 pub(crate) struct Boxed<T>(pub std::boxed::Box<T>);
 
 mod boxed;
+mod boxed_mutate;
 
 // TODO: should we rename this to TypeOfRefWithElidedLifetime<T> ?
-#[derive(Debug, Clone, Copy, Arbitrary)]
+#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
 #[arbitrary(bound = "T: Type")]
 pub(crate) struct TypeOfRef<T: Type>(pub T);
 
-pub(crate) trait Type: CommonTraits + 'static {
+pub(crate) trait Type:
+    CommonTraits + 'static + mutatis::DefaultMutate<DefaultMutate: mutatis::Generate<Self>>
+{
     type ValueMaybeFromInput: Value<Type = Self>;
     type NonGeneric: TypeNonGeneric + TypeNonGenericIntoType<Self>;
 
@@ -135,7 +138,7 @@ macro_rules! define_union_of_raw_types {
             $Variant:ident $variant_body:tt
         ),+ $(,)? }
     ) => {
-        #[derive(Debug, Clone, Copy, Arbitrary)]
+        #[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
         $vis enum $UnionOfRawTypes {$(
             $Variant,
         )+}
@@ -169,7 +172,7 @@ macro_rules! define_union_of_raw_types {
                 type ValueNotFromInputSized = ValueOfRawTypesNotFromInput;
             }
 
-            #[derive(Debug, Clone, Arbitrary)]
+            #[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate)]
             $vis enum ValueOfRawTypesMaybeFromInput {
                 __FromInput(ValueFromInput<$UnionOfRawTypes>),
                 $(
@@ -223,7 +226,7 @@ macro_rules! define_union_of_raw_types {
                 }
             }
 
-            #[derive(Debug, Clone, Copy, Arbitrary)]
+            #[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
             $vis enum ValueOfRawTypesNotFromInput {$(
                 $Variant $variant_body,
             )+}
@@ -319,7 +322,7 @@ macro_rules! define_union_of_non_generic_types {
             $Variant:ident($VariantType:ty)
         ),+ $(,)? }
     ) => {
-        #[derive(Debug, Clone, Copy, Arbitrary)]
+        #[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
         $vis enum $UnionOfNonGenericTypes {$(
             $Variant($VariantType),
         )+}
@@ -353,7 +356,7 @@ macro_rules! define_union_of_non_generic_types {
                 type ValueNotFromInputSized = ValueOfNonGenericTypesNotFromInput;
             }
 
-            #[derive(Debug, Clone, Arbitrary)]
+            #[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate)]
             $vis enum ValueOfNonGenericTypesMaybeFromInput {
                 __FromInput(ValueFromInput<$UnionOfNonGenericTypes>),
                 $(
@@ -406,7 +409,7 @@ macro_rules! define_union_of_non_generic_types {
                 }
             }
 
-            #[derive(Debug, Clone, Copy, Arbitrary)]
+            #[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
             $vis enum ValueOfNonGenericTypesNotFromInput {$(
                 $Variant(<$VariantType as TypeNonGeneric>::ValueNotFromInput),
             )+}
@@ -481,15 +484,15 @@ define_union_of_non_generic_types!(
     }
 );
 
-#[derive(Debug, Clone, Copy, Arbitrary)]
+#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
 pub(crate) struct CJsonNull;
-#[derive(Debug, Clone, Copy, Arbitrary)]
+#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
 pub(crate) struct CJsonFalse;
-#[derive(Debug, Clone, Copy, Arbitrary)]
+#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
 pub(crate) struct CJsonTrue;
-#[derive(Debug, Clone, Copy, Arbitrary)]
+#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
 pub(crate) struct CJsonEmptyArray;
-#[derive(Debug, Clone, Copy, Arbitrary)]
+#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
 pub(crate) struct CJsonEmptyObject;
 
 impl_many!({
@@ -547,9 +550,15 @@ impl_many!({
 #[derive(Debug, Clone)]
 pub(crate) struct CJsonTuple<T>(Vec<T>);
 
+impl CJsonTuple<()> {
+    const LEN_RANGE: std::range::RangeInclusive<usize> =
+        std::range::RangeInclusive { start: 1, last: 12 };
+}
+
+mod mutate_tuple;
 mod tuple;
 
-#[derive(Debug, Clone, Copy, Arbitrary)]
+#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
 pub(crate) enum JsonLiteral {
     Null(CJsonNull),
     False(CJsonFalse),
@@ -728,72 +737,72 @@ impl RawType for f64 {
     }
 }
 
-#[derive(Debug, Clone, Copy, Arbitrary)]
+#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
 #[arbitrary(bound = "T: TypeSized")]
 pub(crate) struct TypeOfSlice<T: TypeSized>(T);
 
 mod type_of_slice;
 
-#[derive(Debug, Clone, Copy, Arbitrary)]
+#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
 pub(crate) struct TypeOfStr;
 
-#[derive(Debug, Clone, Copy, Arbitrary)]
+#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
 pub(crate) struct TypeOfString;
 
 pub(crate) type ImplTrait<T> = Boxed<<T as Trait>::Types>;
 
-#[derive(Debug, Clone, Copy, Arbitrary)]
+#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
 #[arbitrary(bound = "T: Type")]
 pub(crate) struct TypeOfBox<T: Type>(T);
 
-#[derive(Debug, Clone, Copy, Arbitrary)]
+#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
 #[arbitrary(bound = "T: Type")]
 pub(crate) struct TypeOfRc<T: Type>(T);
 
-#[derive(Debug, Clone, Copy, Arbitrary)]
+#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
 #[arbitrary(bound = "T: Type")]
 pub(crate) struct TypeOfArc<T: Type>(T);
 
 mod pointer;
 
 /// Array types whose LEN is not generic.
-#[derive(Debug, Clone, Copy, Arbitrary)]
+#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
 #[arbitrary(bound = "T: TypeSized")]
 pub(crate) struct TypeOfArray<T: TypeSized>(T, impl_type_of_array::ArrayLen);
 
 mod impl_type_of_array;
 
-#[derive(Debug, Clone, Copy, Arbitrary)]
+#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
 #[arbitrary(bound = "T: TypeSized")]
 pub(crate) struct TypeOfVec<T: TypeSized>(T);
 
 mod type_of_vec;
 
-#[derive(Debug, Clone, Copy, Arbitrary)]
+#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
 pub(crate) struct CJsonArrayOfIter<T>(T);
 
-#[derive(Debug, Clone, Copy, Arbitrary)]
+#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
 pub(crate) struct CJsonObjectOfIter<T>(T);
 
 mod array_or_object_of_iter;
 
-#[derive(Debug, Clone, Copy, Arbitrary)]
+#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
 pub(crate) struct CJsonChainArray<T>(T, T);
-#[derive(Debug, Clone, Copy, Arbitrary)]
+#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
 pub(crate) struct CJsonChainObject<T>(T, T);
-#[derive(Debug, Clone, Copy, Arbitrary)]
+#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
 pub(crate) struct CJsonChainString<T>(T, T);
 
 mod chain;
 
 /// Either of same set of types
-#[derive(Debug, Clone, Copy, Arbitrary)]
+#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
 pub(crate) struct CJsonEither<T> {
     ty_a: T,
     ty_b: T,
 }
 
-#[derive(Debug, Clone, Copy, Arbitrary)]
+#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
 pub(crate) struct ExternEither<T> {
     ty_a: T,
     ty_b: T,
@@ -801,7 +810,7 @@ pub(crate) struct ExternEither<T> {
 
 mod either;
 
-#[derive(Debug, Clone, Copy, Arbitrary)]
+#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
 pub(crate) struct TypeOfOption<T>(pub T);
 
 mod option;
@@ -826,7 +835,7 @@ impl WrapInnerType for RefInnerType {
     }
 }
 
-#[derive(Debug, Clone, Copy, Arbitrary)]
+#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
 pub(crate) struct Tuple<T>(pub T);
 
 impl_many!({

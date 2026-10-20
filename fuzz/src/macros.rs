@@ -1,4 +1,5 @@
 use arbitrary::Arbitrary;
+use mutatis::Mutate;
 use proc_macro2::TokenStream;
 use typed_quote::{IntoTokens, quote, tokens::IterTokens};
 
@@ -11,6 +12,8 @@ use crate::{
 
 use self::maybe_with_trailing_punct::{MaybeWithTrailingComma, MaybeWithTrailingSemicolon};
 
+mod mutate;
+
 trait ToTokenStream2 {
     fn to_token_stream2(&self) -> TokenStream;
 }
@@ -19,7 +22,7 @@ pub(crate) trait ToProgram {
     fn to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, Self> + IntoTokens;
 }
 
-#[derive(Debug, Arbitrary)]
+#[derive(Debug, Arbitrary, Mutate)]
 pub(crate) struct JsonWriteSource {
     json: MacroJson,
 }
@@ -39,7 +42,7 @@ impl JsonWriteSource {
     }
 }
 
-#[derive(Debug, Arbitrary)]
+#[derive(Debug, Arbitrary, Mutate)]
 pub(crate) struct MacroJson(MacroJsonInner);
 
 impl ToProgram for MacroJson {
@@ -76,8 +79,8 @@ impl MacroJson {
     }
 }
 
-#[derive(Debug, Arbitrary)]
-enum MacroJsonInner {
+#[derive(Debug, Arbitrary, Mutate)]
+pub(crate) enum MacroJsonInner {
     Literal(Literal),
     WellKnownIdent(WellKnownIdent),
     Array(MacroJsonArray),
@@ -88,7 +91,7 @@ enum MacroJsonInner {
 }
 
 #[derive(Debug, Arbitrary)]
-struct MacroJsonArray(MaybeWithTrailingComma<MacroJsonArraySegment>);
+pub(crate) struct MacroJsonArray(MaybeWithTrailingComma<MacroJsonArraySegment>);
 
 impl ToProgram for MacroJsonArray {
     fn to_program(&self, ctx: &mut ProgramContext) -> impl use<'_> + IntoTokens {
@@ -136,7 +139,7 @@ impl MacroJsonArray {
     }
 }
 
-#[derive(Debug, Arbitrary)]
+#[derive(Debug, Arbitrary, Mutate)]
 enum MacroJsonArraySegment {
     Expand(MacroJsonArray),
     Item(MacroJson),
@@ -155,7 +158,7 @@ impl ToProgram for MacroJsonArraySegment {
 }
 
 #[derive(Debug, Arbitrary)]
-struct MacroJsonObject(MaybeWithTrailingSemicolon<MacroJsonObjectSegment>);
+pub(crate) struct MacroJsonObject(MaybeWithTrailingSemicolon<MacroJsonObjectSegment>);
 
 impl ToProgram for MacroJsonObject {
     fn to_program(&self, ctx: &mut ProgramContext) -> impl use<'_> + IntoTokens {
@@ -210,7 +213,7 @@ impl MacroJsonObject {
     }
 }
 
-#[derive(Debug, Arbitrary)]
+#[derive(Debug, Arbitrary, Mutate)]
 enum MacroJsonObjectSegment {
     Expand(MacroJsonObject),
     // ExpandRuntime(), // TODO:
@@ -229,7 +232,7 @@ impl ToProgram for MacroJsonObjectSegment {
     }
 }
 
-#[derive(Debug, Arbitrary)]
+#[derive(Debug, Arbitrary, Mutate)]
 struct MacroJsonObjectKv {
     key: MacroJsonObjectKey,
     value: MacroJson,
@@ -244,7 +247,7 @@ impl ToProgram for MacroJsonObjectKv {
     }
 }
 
-#[derive(Debug, Arbitrary)]
+#[derive(Debug, Arbitrary, Mutate)]
 enum MacroJsonObjectKey {
     StringLiteral(StringLiteral),
     // TODO: (runtime_key) as RuntimeKeyType
@@ -269,8 +272,8 @@ impl MacroJsonObjectKey {
     }
 }
 
-#[derive(Debug, Arbitrary)]
-enum Literal {
+#[derive(Debug, Arbitrary, Mutate)]
+pub(crate) enum Literal {
     Bool(bool),
     Number(JsonNumber),
     String(StringLiteral),
@@ -291,8 +294,8 @@ impl Literal {
     }
 }
 
-#[derive(Debug, Arbitrary)]
-enum WellKnownIdent {
+#[derive(Debug, Arbitrary, Mutate)]
+pub(crate) enum WellKnownIdent {
     Null,
 }
 
@@ -309,11 +312,42 @@ impl WellKnownIdent {
     }
 }
 
-#[derive(Debug, Clone, Arbitrary)]
-struct MacroJsonRuntimeValue {
+#[derive(Debug, Clone, Arbitrary, Mutate)]
+pub(crate) struct MacroJsonRuntimeValue {
     value: <<traits::IntoJson as Trait>::Types as Type>::ValueMaybeFromInput,
     gen_as_type: bool,
 }
+
+#[cfg(remove)]
+const _: () = {
+    // impl mutatis::DefaultMutate for MacroJsonRuntimeValue {
+    //     type DefaultMutate =
+    //         MacroJsonRuntimeValueMutator<MMM, <bool as mutatis::DefaultMutate>::DefaultMutate>;
+    // }
+
+    type A = <<traits::IntoJson as Trait>::Types as Type>::ValueMaybeFromInput;
+    #[derive(Default)]
+    pub struct MMM;
+
+    impl mutatis::Mutate<A> for MMM {
+        fn mutate(
+            &mut self,
+            mutations: &mut mutatis::Candidates<'_>,
+            value: &mut A,
+        ) -> mutatis::Result<()> {
+            todo!()
+        }
+    }
+    impl mutatis::DefaultMutate for A {
+        type DefaultMutate = MMM;
+    }
+
+    impl mutatis::Generate<A> for MMM {
+        fn generate(&mut self, context: &mut mutatis::Context) -> mutatis::Result<A> {
+            todo!()
+        }
+    }
+};
 
 impl MacroJsonRuntimeValue {
     fn to_program(&self, ctx: &mut ProgramContext) -> impl IntoTokens {
@@ -339,8 +373,8 @@ impl MacroJsonRuntimeValue {
     }
 }
 
-#[derive(Debug, Arbitrary)]
-struct StringLiteral(String);
+#[derive(Debug, Arbitrary, Mutate)]
+pub(crate) struct StringLiteral(String);
 impl StringLiteral {
     fn to_literal2(&self) -> proc_macro2::Literal {
         proc_macro2::Literal::string(&self.0)

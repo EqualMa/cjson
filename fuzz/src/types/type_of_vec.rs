@@ -55,9 +55,9 @@ impl<TT: TypeSized> TypeNonGenericIntoType<TypeOfVec<TT>> for TypeOfVec<TT::NonG
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, ::mutatis::Mutate)]
 pub(crate) struct ValueOfVec<V: ValueSized> {
-    ty_item: V::Type,
+    ty_item: <V as Value>::Type,
     values: Vec<V>,
 }
 

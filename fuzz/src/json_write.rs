@@ -1,4 +1,5 @@
 use arbitrary::Arbitrary;
+use mutatis::{DefaultMutate, Mutate};
 use proc_macro2::{Ident, Span, TokenStream};
 use typed_quote::{Either, IntoTokens, quote, tokens::IterTokens};
 
@@ -12,6 +13,23 @@ pub struct Sample {
     ctx: FinalizedProgramContext,
     /// At least one.
     groups_of_sample_inputs: Vec<SampleInputs>,
+}
+
+impl DefaultMutate for Sample {
+    type DefaultMutate = SampleDefaultMutate;
+}
+
+#[derive(Debug, Default)]
+pub struct SampleDefaultMutate;
+
+impl Mutate<Sample> for SampleDefaultMutate {
+    fn mutate(
+        &mut self,
+        mutations: &mut mutatis::Candidates<'_>,
+        value: &mut Sample,
+    ) -> mutatis::Result<()> {
+        todo!()
+    }
 }
 
 struct FinalizedProgramContext {

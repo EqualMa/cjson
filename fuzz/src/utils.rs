@@ -48,3 +48,38 @@ macro_rules! impl_many {
 }
 
 pub(crate) use impl_many;
+
+macro_rules! wrap_mutator {
+    (
+        $(mutate_generics![$($mutate_generics:tt)*],)?
+        $(generate_generics![$($generate_generics:tt)*],)?
+        | $self_:ident : $MutatorTy:ty | $mutator:expr ,
+        ValueType![$ValueTy:ty],
+        |$mut_value:pat_param| $mut_value_into:expr,
+        |$ref_value:pat_param| $ref_value_into:expr,
+        $into_value:expr $(,)?
+    ) => {
+        impl $(<$($mutate_generics)*>)? ::mutatis::Mutate<$ValueTy> for $MutatorTy {
+            fn mutate(
+                &mut $self_,
+                mutations: &mut mutatis::Candidates<'_>,
+                $mut_value: &mut $ValueTy,
+            ) -> mutatis::Result<()> {
+                $mutator.mutate(mutations, $mut_value_into)
+            }
+            fn mutation_count(&$self_, $ref_value: &$ValueTy, shrink: bool) -> Option<u32> {
+                $mutator.mutation_count($ref_value_into, shrink)
+            }
+        }
+
+        impl $(<$($generate_generics)*>)? ::mutatis::Generate<$ValueTy> for $MutatorTy {
+            fn generate(&mut $self_, context: &mut mutatis::Context) -> mutatis::Result<$ValueTy> {
+                $mutator.generate(context).map($into_value)
+            }
+        }
+    };
+}
+
+pub(crate) use wrap_mutator;
+
+pub(crate) mod mutate;

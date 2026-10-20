@@ -61,7 +61,8 @@ impl<TT: TypeSized> TypeNonGenericIntoType<TypeOfSlice<TT>> for TypeOfSlice<TT::
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, ::mutatis::Mutate)]
+#[mutatis(default_mutate = false)]
 pub(crate) struct ValueOfSlice<V: ValueSized> {
     ty_item: V::Type,
     values: Vec<V>,
@@ -70,6 +71,14 @@ impl<V: ValueSized> ValueOfSlice<V> {
     pub(crate) fn unwrap_inner(self) -> (<V as Value>::Type, Vec<V>) {
         (self.ty_item, self.values)
     }
+}
+
+impl<V: ValueSized> ::mutatis::DefaultMutate for ValueOfSlice<V> {
+    type DefaultMutate = ValueOfSliceMutator<
+        V,
+        <V::Type as ::mutatis::DefaultMutate>::DefaultMutate,
+        <Vec<V> as ::mutatis::DefaultMutate>::DefaultMutate,
+    >;
 }
 
 impl<V: ValueSized> Arbitrary<'_> for ValueOfSlice<V> {

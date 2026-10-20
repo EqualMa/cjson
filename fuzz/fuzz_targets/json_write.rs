@@ -8,8 +8,9 @@ use std::{
     sync::LazyLock,
 };
 
+use arbitrary::Arbitrary;
 use cjson_fuzz::fuzz_helpers::CargoTargetLock;
-use libfuzzer_sys::fuzz_target;
+use libfuzzer_sys::{fuzz_mutator, fuzz_target, fuzzer_mutate};
 
 static CARGO_MANIFEST_DIR: LazyLock<OsString> =
     LazyLock::new(|| std::env::var_os("CARGO_MANIFEST_DIR").unwrap());
@@ -105,3 +106,35 @@ fn cargo_clean(workspace: impl AsRef<Path>) {
         eprintln!("[warning] cargo clean failed with {status:?}")
     }
 }
+
+/*
+fuzz_mutator!(|data: &mut [u8], size: usize, max_size: usize, seed: u32| {
+    let bytes = match data.first_chunk::<3>() {
+        Some(b) => *b,
+        // If we don't have enough bytes to mutate ourselves, use the fuzzer's
+        // default mutation strategies.
+        None => return fuzzer_mutate(data, size, max_size),
+    };
+
+    let mut rgb =
+        ::cjson_fuzz::json_write::Sample::arbitrary_take_rest(arbitrary::Unstructured::new(data));
+
+    let mut session = mutatis::Session::new()
+        // Use the given mutation seed.
+        .seed(seed.into())
+        // Only perform shrinking mutations if the max result size is less than
+        // the input size.
+        .shrink(max_size < size);
+
+    // Mutate the methods.
+    if session.mutate(&mut methods).is_ok() {
+        // Serialize the methods back into JSON.
+        let mut data = &mut data[..max_size];
+        if serde_json::to_writer(&mut data, &methods).is_ok() {
+            return data.len();
+        }
+    }
+
+    fuzzer_mutate(data, size, max_size)
+});
+*/

@@ -14,11 +14,19 @@ use crate::{
 
 pub(crate) trait TypeOfValueFromInput {}
 
-#[derive(Debug, Clone, Arbitrary)]
+#[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate)]
+#[mutatis(default_mutate = false)]
 #[arbitrary(bound = "T: TypeSized")]
 pub(crate) struct ValueFromInput<T: TypeSized> {
     ty: T,
+    #[mutatis(ignore)]
     inner: Rc<RefCell<Inner>>,
+}
+
+impl<T: TypeSized<DefaultMutate = DM>, DM: Default + mutatis::Generate<T>> ::mutatis::DefaultMutate
+    for ValueFromInput<T>
+{
+    type DefaultMutate = ValueFromInputMutator<T, DM>;
 }
 
 impl<T: TypeSized> ValueFromInput<T> {
@@ -110,10 +118,11 @@ impl Arbitrary<'_> for Inner {
     }
 }
 
-#[derive(Debug, Clone, Arbitrary)]
+#[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate)]
 #[arbitrary(bound = "B: DefineSizedBounds")]
 pub(crate) struct ValueFromInputOfTrait<B: DefineSizedBounds> {
     ty: GenericType<B>,
+    #[mutatis(ignore)]
     inner: Rc<RefCell<Inner>>,
 }
 
@@ -200,10 +209,11 @@ impl<B: DefineSizedBounds> ValueFromInputOfTrait<B> {
     }
 }
 
-#[derive(Debug, Clone, Arbitrary)]
+#[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate)]
 #[arbitrary(bound = "B: DefineBounds")]
 pub(crate) struct ValueFromInputOfTraitMaybeSized<B: DefineBounds> {
     ty: GenericType<B>,
+    #[mutatis(ignore)]
     inner: Rc<RefCell<Inner>>,
 }
 
@@ -304,10 +314,11 @@ impl<B: DefineBounds> ValueFromInputOfTraitMaybeSized<B> {
     }
 }
 
-#[derive(Debug, Clone, Arbitrary)]
+#[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate)]
 #[arbitrary(bound = "T: DefineNeverType")]
 pub(crate) struct NeverValueFromInput<T: DefineNeverType> {
     ty: T,
+    #[mutatis(ignore)]
     inner: Rc<RefCell<Inner>>,
 }
 
@@ -349,10 +360,11 @@ impl<T: DefineNeverType> ValueSized for NeverValueFromInput<T> {
     }
 }
 
-#[derive(Debug, Clone, Arbitrary)]
+#[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate)]
 #[arbitrary(bound = "B: DefineBounds")]
 pub(crate) struct ValueFromInputOfTraitInputTypes<B: DefineBounds> {
     ty: InputTypesOfGeneric<B>,
+    #[mutatis(ignore)]
     inner: Rc<RefCell<Inner>>,
 }
 

@@ -1,4 +1,5 @@
 use arbitrary::Arbitrary;
+use mutatis::Mutate;
 use proc_macro2::TokenStream;
 use typed_quote::{IntoTokens, ToTokens, quote};
 
@@ -8,7 +9,7 @@ pub(crate) trait Punct: Default {
     fn to_punct(&self) -> impl ToTokens;
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Mutate)]
 pub(crate) struct Comma;
 
 impl Punct for Comma {
@@ -17,7 +18,7 @@ impl Punct for Comma {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Mutate)]
 pub(crate) struct Semicolon;
 
 impl Punct for Semicolon {
@@ -29,13 +30,16 @@ impl Punct for Semicolon {
 pub(crate) type MaybeWithTrailingComma<T> = MaybeWithTrailing<T, Comma>;
 pub(crate) type MaybeWithTrailingSemicolon<T> = MaybeWithTrailing<T, Semicolon>;
 
-#[derive(Debug)]
+#[derive(Debug, Mutate)]
 pub(crate) struct MaybeWithTrailing<T, P> {
     segments: Vec<T>,
     /// Asserts `!(segments.is_empty() && trailing_comma)`
     trailing_comma: bool,
     punct: P,
 }
+
+#[cfg(remove)]
+mod mutate;
 
 impl<T, P> MaybeWithTrailing<T, P> {
     pub(crate) fn items(&self) -> &[T] {

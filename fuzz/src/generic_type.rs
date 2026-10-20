@@ -10,6 +10,8 @@ use crate::{
     values::{Value, ValueNotFromInput},
 };
 
+mod mutate;
+
 pub(crate) trait DefineBounds: 'static {
     fn define_bounds(ctx: &mut ProgramContext) -> impl use<Self> + IntoTokens;
 
@@ -53,10 +55,7 @@ impl<B: DefineBounds> Clone for GenericType<B> {
 
 impl<'a, B: DefineBounds> Arbitrary<'a> for GenericType<B> {
     fn arbitrary(_: &mut arbitrary::Unstructured<'a>) -> arbitrary::Result<Self> {
-        Ok(Self {
-            bounds: PhantomData,
-            inner: Default::default(),
-        })
+        Ok(Self::new())
     }
     fn size_hint(depth: usize) -> (usize, Option<usize>) {
         (0, Some(0))
@@ -71,6 +70,13 @@ enum GenericTypeInner {
 }
 
 impl<B: DefineBounds> GenericType<B> {
+    fn new() -> Self {
+        Self {
+            bounds: PhantomData,
+            inner: Default::default(),
+        }
+    }
+
     pub(crate) fn to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, B> + IntoTokens {
         {
             let inner = &*self.inner.borrow();

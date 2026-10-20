@@ -4,7 +4,7 @@ use arbitrary::Arbitrary;
 use typed_quote::{IntoTokens, quote};
 
 use crate::{
-    generic_type::{DefineSizedBounds, GenericType, InputTypesOfGeneric},
+    generic_type::{GenericType, InputTypesOfGeneric},
     never_type::{DefineNeverType, NeverType},
     program::ProgramContext,
     types::{
@@ -33,7 +33,7 @@ pub(crate) trait TraitSized: Trait<Types = Self::TypesSized, TraitSized = Self> 
     type TypesSized: TypeSized;
 }
 
-#[derive(Debug, Clone, Copy, Arbitrary)]
+#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
 pub(crate) struct CJsonNever;
 
 impl DefineNeverType for CJsonNever {
@@ -83,12 +83,33 @@ macro_rules! define {
                 type TraitSized = expand_ty_or![[$($TraitNameForSized)?] Self];
             }
 
-            #[derive(Debug, Clone, Arbitrary)]
+            #[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate)]
+            #[mutatis(default_mutate = false)]
             $vis enum TraitTypes {
                 __Generic(GenericType<$TraitName>),
                 $(
                 $TraitVariant($VariantType),
                 )+
+            }
+
+            #[derive(Default)]
+            $vis struct TraitTypesMutatorDefault(Box<TraitTypesMutator<
+                <GenericType<$TraitName> as ::mutatis::DefaultMutate>::DefaultMutate,
+                $(
+                <$VariantType as ::mutatis::DefaultMutate>::DefaultMutate,
+                )+
+            >>);
+
+            crate::utils::wrap_mutator! {
+                |self: TraitTypesMutatorDefault| self.0,
+                ValueType![TraitTypes],
+                |value| value,
+                |value| value,
+                ::core::convert::identity,
+            }
+
+            impl ::mutatis::DefaultMutate for TraitTypes {
+                type DefaultMutate = TraitTypesMutatorDefault;
             }
 
             impl Type for TraitTypes {
@@ -143,11 +164,31 @@ macro_rules! define {
                 }}
             }
 
-            #[derive(Debug, Clone, Arbitrary)]
+            #[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate)]
+            #[mutatis(default_mutate = false)]
             $vis enum TraitTypesNonGeneric {
                 $(
                 $TraitVariant(<$VariantType as Type>::NonGeneric),
                 )+
+            }
+
+            #[derive(Default)]
+            $vis struct TraitTypesNonGenericMutatorDefault(Box<TraitTypesNonGenericMutator<
+                $(
+                <<$VariantType as Type>::NonGeneric as ::mutatis::DefaultMutate>::DefaultMutate,
+                )+
+            >>);
+
+            crate::utils::wrap_mutator! {
+                |self: TraitTypesNonGenericMutatorDefault| self.0,
+                ValueType![TraitTypesNonGeneric],
+                |value| value,
+                |value| value,
+                ::core::convert::identity,
+            }
+
+            impl ::mutatis::DefaultMutate for TraitTypesNonGeneric {
+                type DefaultMutate = TraitTypesNonGenericMutatorDefault;
             }
 
             impl Type for TraitTypesNonGeneric {
@@ -207,7 +248,8 @@ macro_rules! define {
                 }
             }
 
-            #[derive(Debug, Clone, Arbitrary)]
+            #[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate)]
+            #[mutatis(default_mutate = false)]
             $vis enum ValueMaybeFromInputOfTraitTypes {
                 __FromInput(
                     expand_if_else! {
@@ -222,9 +264,36 @@ macro_rules! define {
                 )+
             }
 
+            #[derive(Default)]
+            $vis struct ValueMaybeFromInputOfTraitTypesMutatorDefault(Box<
+                ValueMaybeFromInputOfTraitTypesMutator<
+                    <expand_if_else! {
+                        [$($TraitNameForSized)?] // missing $TraitNameForSized means $TraitName is Sized
+                        {ValueFromInputOfTraitMaybeSized<$TraitName>}
+                        {ValueFromInputOfTrait<$TraitName>}
+                    } as ::mutatis::DefaultMutate>::DefaultMutate,
+                    $(
+                    <<$VariantType as Type>::ValueMaybeFromInput as ::mutatis::DefaultMutate>::DefaultMutate,
+                    )+
+                >
+            >);
+
+            crate::utils::wrap_mutator! {
+                |self: ValueMaybeFromInputOfTraitTypesMutatorDefault| self.0,
+                ValueType![ValueMaybeFromInputOfTraitTypes],
+                |value| value,
+                |value| value,
+                ::core::convert::identity,
+            }
+
+            impl ::mutatis::DefaultMutate for ValueMaybeFromInputOfTraitTypes {
+                type DefaultMutate = ValueMaybeFromInputOfTraitTypesMutatorDefault;
+            }
+
             expand_if_else! { [$($TraitNameForSized)?] {
                 // $TraitName might not be Sized
-                #[derive(Debug, Clone, Arbitrary)]
+                #[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate)]
+                #[mutatis(default_mutate = false)]
                 $vis enum TraitInputTypes {
                     __Generic(InputTypesOfGeneric<$TraitName>),
                     $(
@@ -232,7 +301,28 @@ macro_rules! define {
                     )+
                 }
 
-                #[derive(Debug, Clone, Arbitrary)]
+                #[derive(Default)]
+                $vis struct TraitInputTypesMutatorDefault(Box<TraitInputTypesMutator<
+                    <InputTypesOfGeneric<$TraitName> as ::mutatis::DefaultMutate>::DefaultMutate,
+                    $(
+                    <<$VariantType as Type>::TopLevelInputType as ::mutatis::DefaultMutate>::DefaultMutate,
+                    )+
+                >>);
+
+                crate::utils::wrap_mutator! {
+                    |self: TraitInputTypesMutatorDefault| self.0,
+                    ValueType![TraitInputTypes],
+                    |value| value,
+                    |value| value,
+                    ::core::convert::identity,
+                }
+
+                impl ::mutatis::DefaultMutate for TraitInputTypes {
+                    type DefaultMutate = TraitInputTypesMutatorDefault;
+                }
+
+                #[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate)]
+                #[mutatis(default_mutate = false)]
                 $vis enum TraitInputTypesNonGeneric {
                     $(
                     $TraitVariant(
@@ -244,7 +334,30 @@ macro_rules! define {
                     )+
                 }
 
-                #[derive(Debug, Clone, Arbitrary)]
+                #[derive(Default)]
+                $vis struct TraitInputTypesNonGenericMutatorDefault(Box<TraitInputTypesNonGenericMutator<
+                    $(
+                    <<
+                        <$VariantType as Type>::TopLevelInputType
+                        as TypeSized
+                    >::NonGenericSized as ::mutatis::DefaultMutate>::DefaultMutate,
+                    )+
+                >>);
+
+                crate::utils::wrap_mutator! {
+                    |self: TraitInputTypesNonGenericMutatorDefault| self.0,
+                    ValueType![TraitInputTypesNonGeneric],
+                    |value| value,
+                    |value| value,
+                    ::core::convert::identity,
+                }
+
+                impl ::mutatis::DefaultMutate for TraitInputTypesNonGeneric {
+                    type DefaultMutate = TraitInputTypesNonGenericMutatorDefault;
+                }
+
+                #[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate)]
+                #[mutatis(default_mutate = false)]
                 $vis enum ValueMaybeFromInputOfTraitInputTypes {
                     __FromInput(ValueFromInputOfTraitInputTypes<$TraitName>),
                     // $($VariantNever(ValueFromInput<>),)?
@@ -258,7 +371,31 @@ macro_rules! define {
                     )+
                 }
 
-                #[derive(Debug, Clone, Arbitrary)]
+                #[derive(Default)]
+                $vis struct ValueMaybeFromInputOfTraitInputTypesMutatorDefault(Box<ValueMaybeFromInputOfTraitInputTypesMutator<
+                    <ValueFromInputOfTraitInputTypes<$TraitName> as ::mutatis::DefaultMutate>::DefaultMutate,
+                    $(
+                    <<
+                        <$VariantType as Type>::TopLevelInputType
+                        as TypeSized
+                    >::ValueMaybeFromInputSized as ::mutatis::DefaultMutate>::DefaultMutate,
+                    )+
+                >>);
+
+                crate::utils::wrap_mutator! {
+                    |self: ValueMaybeFromInputOfTraitInputTypesMutatorDefault| self.0,
+                    ValueType![ValueMaybeFromInputOfTraitInputTypes],
+                    |value| value,
+                    |value| value,
+                    ::core::convert::identity,
+                }
+
+                impl ::mutatis::DefaultMutate for ValueMaybeFromInputOfTraitInputTypes {
+                    type DefaultMutate = ValueMaybeFromInputOfTraitInputTypesMutatorDefault;
+                }
+
+                #[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate)]
+                #[mutatis(default_mutate = false)]
                 $vis enum ValueNotFromInputOfTraitInputTypesNonGeneric {$(
                     $TraitVariant(
                         <<
@@ -267,6 +404,28 @@ macro_rules! define {
                         >::NonGenericSized as TypeNonGenericSized>::ValueNotFromInputSized
                     ),
                 )+}
+
+                #[derive(Default)]
+                $vis struct ValueNotFromInputOfTraitInputTypesNonGenericMutatorDefault(Box<ValueNotFromInputOfTraitInputTypesNonGenericMutator<
+                    $(
+                    <<<
+                        <$VariantType as Type>::TopLevelInputType
+                        as TypeSized
+                    >::NonGenericSized as TypeNonGenericSized>::ValueNotFromInputSized as ::mutatis::DefaultMutate>::DefaultMutate,
+                    )+
+                >>);
+
+                crate::utils::wrap_mutator! {
+                    |self: ValueNotFromInputOfTraitInputTypesNonGenericMutatorDefault| self.0,
+                    ValueType![ValueNotFromInputOfTraitInputTypesNonGeneric],
+                    |value| value,
+                    |value| value,
+                    ::core::convert::identity,
+                }
+
+                impl ::mutatis::DefaultMutate for ValueNotFromInputOfTraitInputTypesNonGeneric {
+                    type DefaultMutate = ValueNotFromInputOfTraitInputTypesNonGenericMutatorDefault;
+                }
 
                 impl Type for TraitInputTypes {
                     type ValueMaybeFromInput = ValueMaybeFromInputOfTraitInputTypes;
@@ -617,10 +776,30 @@ macro_rules! define {
                 }
             }
 
-            #[derive(Debug, Clone, Arbitrary)]
+            #[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate)]
+            #[mutatis(default_mutate = false)]
             $vis enum ValueNotFromInputOfTraitTypesNonGeneric {$(
                 $TraitVariant(<<$VariantType as Type>::NonGeneric as TypeNonGeneric>::ValueNotFromInput),
             )+}
+
+            #[derive(Default)]
+            $vis struct ValueNotFromInputOfTraitTypesNonGenericMutatorDefault(Box<ValueNotFromInputOfTraitTypesNonGenericMutator<
+                $(
+                <<<$VariantType as Type>::NonGeneric as TypeNonGeneric>::ValueNotFromInput as ::mutatis::DefaultMutate>::DefaultMutate,
+                )+
+            >>);
+
+            crate::utils::wrap_mutator! {
+                |self: ValueNotFromInputOfTraitTypesNonGenericMutatorDefault| self.0,
+                ValueType![ValueNotFromInputOfTraitTypesNonGeneric],
+                |value| value,
+                |value| value,
+                ::core::convert::identity,
+            }
+
+            impl ::mutatis::DefaultMutate for ValueNotFromInputOfTraitTypesNonGeneric {
+                type DefaultMutate = ValueNotFromInputOfTraitTypesNonGenericMutatorDefault;
+            }
 
             impl Value for ValueNotFromInputOfTraitTypesNonGeneric {
                 type Type = TraitTypesNonGeneric;

@@ -63,17 +63,35 @@ impl<T: TypeNonGenericSized> TypeNonGenericSized for TypeOfArray<T> {
     type ValueNotFromInputSized = Self::ValueNotFromInput;
 }
 
-#[derive(Debug, Clone, Arbitrary)]
+#[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate)]
+#[mutatis(default_mutate = false)]
 #[arbitrary(bound = "V: ValueSized")]
 pub(crate) enum ValueOfArray<V: ValueSized> {
-    AllFromInput(ValueFromInput<TypeOfArray<V::Type>>),
+    AllFromInput(ValueFromInput<TypeOfArray<<V as Value>::Type>>),
     NotAllFromInput(ValueOfArrayTopLevelNotFromInput<V>),
 }
 
-#[derive(Debug, Clone)]
+impl<V: ValueSized> ::mutatis::DefaultMutate for ValueOfArray<V> {
+    type DefaultMutate = ValueOfArrayMutator<
+        V,
+        <ValueFromInput<TypeOfArray<<V as Value>::Type>> as ::mutatis::DefaultMutate>::DefaultMutate,
+        <ValueOfArrayTopLevelNotFromInput<V> as ::mutatis::DefaultMutate>::DefaultMutate,
+    >;
+}
+
+#[derive(Debug, Clone, ::mutatis::Mutate)]
+#[mutatis(default_mutate = false)]
 pub(crate) struct ValueOfArrayTopLevelNotFromInput<V: Value> {
-    ty_item: V::Type,
+    ty_item: <V as Value>::Type,
     values: Vec<V>,
+}
+
+impl<V: Value> ::mutatis::DefaultMutate for ValueOfArrayTopLevelNotFromInput<V> {
+    type DefaultMutate = ValueOfArrayTopLevelNotFromInputMutator<
+        V,
+        <<V as Value>::Type as ::mutatis::DefaultMutate>::DefaultMutate,
+        <Vec<V> as ::mutatis::DefaultMutate>::DefaultMutate,
+    >;
 }
 
 impl<V: Value> ValueOfArrayTopLevelNotFromInput<V> {
@@ -264,13 +282,19 @@ impl<V: ValueNotFromInputSized> ValueNotFromInputSized for ValueOfArrayTopLevelN
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ArrayLen(usize);
 
+impl ArrayLen {
+    // serde supports array of length up to 32
+    const RANGE: std::ops::RangeInclusive<u8> = 0..=32;
+}
+
 impl Arbitrary<'_> for ArrayLen {
     fn arbitrary(u: &mut arbitrary::Unstructured<'_>) -> arbitrary::Result<Self> {
-        // serde supports array of length up to 32
-        u.int_in_range::<u8>(0..=32).map(|v| Self(v.into()))
+        u.int_in_range::<u8>(Self::RANGE).map(|v| Self(v.into()))
     }
 
     fn size_hint(depth: usize) -> (usize, Option<usize>) {
         u8::size_hint(depth)
     }
 }
+
+mod mutate_array_len;

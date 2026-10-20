@@ -15,12 +15,14 @@ use crate::{
     },
 };
 
-pub(crate) trait DefineNeverType: 'static + CommonTraits {
+pub(crate) trait DefineNeverType:
+    'static + CommonTraits + ::mutatis::DefaultMutate<DefaultMutate: ::mutatis::Generate<Self>>
+{
     fn paren_panic_args(&self) -> impl IntoTokens;
     fn ty(&self) -> impl IntoTokens;
 }
 
-#[derive(Debug, Clone, Copy, Arbitrary)]
+#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
 #[arbitrary(bound = "T: DefineNeverType")]
 pub(crate) struct NeverType<T: DefineNeverType>(pub T);
 
@@ -50,7 +52,7 @@ impl<T: DefineNeverType> TypeNonGenericSized for NeverType<T> {
     type ValueNotFromInputSized = Self::ValueNotFromInput;
 }
 
-#[derive(Debug, Clone, Copy, Arbitrary)]
+#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
 #[arbitrary(bound = "T: DefineNeverType")]
 pub(crate) struct PanicAsNever<T: DefineNeverType>(pub T);
 

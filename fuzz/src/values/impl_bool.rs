@@ -6,7 +6,7 @@ use crate::{
     values::{Value, ValueNotFromInput, ValueNotFromInputSized, ValueSized},
 };
 
-#[derive(Debug, Clone, Copy, Arbitrary)]
+#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
 pub(crate) struct TypeOfBool;
 
 impl Value for bool {

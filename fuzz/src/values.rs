@@ -1,4 +1,6 @@
+use ::mutatis::DefaultMutate;
 use arbitrary::Arbitrary;
+use mutatis::{Generate, Mutate};
 use proc_macro2::{Literal, TokenStream};
 use typed_quote::{IntoTokens, quote};
 
@@ -61,7 +63,9 @@ macro_rules! impl_pointer_value_not_from_input_to_into_tokens {
 
 pub(crate) use {impl_pointer_value_not_from_input_to_into_tokens, impl_pointer_value_to_program};
 
-pub(crate) trait Value: CommonTraits {
+pub(crate) trait Value:
+    CommonTraits + mutatis::DefaultMutate<DefaultMutate: mutatis::Generate<Self>>
+{
     type Type: Type;
 
     fn ty(&self) -> Self::Type;
@@ -143,7 +147,7 @@ pub(crate) trait ValueNotFromInputSized:
     fn value_not_from_input_to_into_tokens(&self) -> impl IntoTokens;
 }
 
-#[derive(Debug, Clone, Copy, Arbitrary)]
+#[derive(Debug, Clone, Copy, Arbitrary, Mutate)]
 pub(crate) enum JsonNumber {
     Int(Int),
     FiniteFloat(FiniteFloat),
@@ -157,7 +161,7 @@ impl JsonNumber {
     }
 }
 
-#[derive(Debug, Clone, Copy, Arbitrary)]
+#[derive(Debug, Clone, Copy, Arbitrary, Mutate)]
 pub(crate) enum Int {
     I8(i8),
     I16(i16),
@@ -192,8 +196,8 @@ impl Int {
     }
 }
 
-#[derive(Debug, Clone, Copy, Arbitrary)]
-enum Float {
+#[derive(Debug, Clone, Copy, Arbitrary, Mutate)]
+pub(crate) enum Float {
     F32(f32),
     F64(f64),
 }
@@ -209,6 +213,8 @@ impl Float {
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct FiniteFloat(Float);
+
+mod mutate_finite_float;
 
 impl FiniteFloat {
     pub(crate) fn to_literal_suffixed(self) -> Literal {
@@ -285,7 +291,48 @@ impl_many!({
         }
     }
 
-    #[derive(Debug, Clone, Copy, Arbitrary)]
+    #[derive(Default)]
+    pub(crate) struct FiniteFloatDefaultMutator;
+
+    impl ::mutatis::DefaultMutate for Finite<F> {
+        type DefaultMutate = FiniteFloatDefaultMutator;
+    }
+
+    impl ::mutatis::Mutate<Finite<F>> for FiniteFloatDefaultMutator {
+        fn mutate(
+            &mut self,
+            mutations: &mut mutatis::Candidates<'_>,
+            value: &mut Finite<F>,
+        ) -> mutatis::Result<()> {
+            ::mutatis::mutators::default::<F>()
+                .map(|cx, v: &mut F| {
+                    while !v.is_finite() {
+                        *v = <<F as ::mutatis::DefaultMutate>::DefaultMutate>::default()
+                            .generate(cx)?;
+                    }
+                    Ok(())
+                })
+                .proj(|v: &mut Finite<F>| &mut v.0)
+                .mutate(mutations, value)
+        }
+        fn mutation_count(&self, value: &Finite<F>, shrink: bool) -> Option<u32> {
+            ::mutatis::mutators::default::<F>().mutation_count(&value.0, shrink)
+        }
+    }
+
+    impl ::mutatis::Generate<Finite<F>> for FiniteFloatDefaultMutator {
+        fn generate(&mut self, context: &mut mutatis::Context) -> mutatis::Result<Finite<F>> {
+            let mut m = <<F as ::mutatis::DefaultMutate>::DefaultMutate>::default();
+            loop {
+                let v = m.generate(context)?;
+                if v.is_finite() {
+                    return Ok(Finite(v));
+                }
+            }
+        }
+    }
+
+    #[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
     pub(crate) struct TypeOfFiniteFloat;
 
     impl Value for Finite<F> {
@@ -416,11 +463,20 @@ impl<T: Type> Value for ValueFromInput<T> {
     }
 }
 
-#[derive(Debug, Clone, Arbitrary)]
+#[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate)]
 #[arbitrary(bound = "V: Value")]
+#[mutatis(default_mutate = false)]
 pub(crate) enum ValueTopLevelMaybeFromInput<V: Value> {
-    TopLevelFromInput(ValueFromInput<<V::Type as Type>::TopLevelInputType>),
+    TopLevelFromInput(ValueFromInput<<<V as Value>::Type as Type>::TopLevelInputType>),
     TopLevelNotFromInput(V),
+}
+
+impl<V: Value> DefaultMutate for ValueTopLevelMaybeFromInput<V> {
+    type DefaultMutate = ValueTopLevelMaybeFromInputMutator<
+        V,
+        <ValueFromInput<<V::Type as Type>::TopLevelInputType> as DefaultMutate>::DefaultMutate,
+        <V as DefaultMutate>::DefaultMutate,
+    >;
 }
 
 impl<V: Value> Value for ValueTopLevelMaybeFromInput<V> {
@@ -528,49 +584,49 @@ impl<V: ValueSized> ValueSized for ValueTopLevelMaybeFromInput<V> {
 
 mod impl_bool;
 
-#[derive(Debug, Clone, Arbitrary)]
+#[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate)]
 pub(crate) struct ValueOfStr(String);
 
 mod impl_str;
 
-#[derive(Debug, Clone, Copy, Arbitrary)]
+#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
 #[arbitrary(bound = "V: Value")]
 pub(crate) struct ValueOfBox<V: Value>(pub V);
 
-#[derive(Debug, Clone, Copy, Arbitrary)]
+#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
 #[arbitrary(bound = "V: Value")]
 pub(crate) struct ValueOfRc<V: Value>(pub V);
 
-#[derive(Debug, Clone, Copy, Arbitrary)]
+#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
 #[arbitrary(bound = "V: Value")]
 pub(crate) struct ValueOfArc<V: Value>(pub V);
 
-#[derive(Debug, Clone, Copy, Arbitrary)]
+#[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate)]
 #[arbitrary(bound = "V: ValueSized")]
 pub(crate) struct ValueOfCJsonEither<V: ValueSized> {
-    pub(crate) ty_other: V::Type,
+    pub(crate) ty_other: <V as Value>::Type,
     pub(crate) val: V,
     pub(crate) is_a: bool,
 }
 
-#[derive(Debug, Clone, Copy, Arbitrary)]
+#[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate)]
 #[arbitrary(bound = "V: ValueSized")]
 pub(crate) struct ValueOfExternEither<V: ValueSized> {
-    pub(crate) ty_other: V::Type,
+    pub(crate) ty_other: <V as Value>::Type,
     pub(crate) val: V,
     pub(crate) is_a: bool,
 }
 
-#[derive(Debug, Clone, Copy, Arbitrary)]
+#[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate)]
 #[arbitrary(bound = "V: ValueSized")]
 pub(crate) enum ValueOfOption<V: ValueSized> {
     Some(V),
-    None { ty_some: V::Type },
+    None { ty_some: <V as Value>::Type },
 }
 
 mod option;
 
-#[derive(Debug, Clone, Copy, Arbitrary)]
+#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
 #[arbitrary(bound = "V: Value")]
 pub(crate) struct ValueOfRef<V: Value>(pub V);
 
