@@ -17,13 +17,26 @@ use crate::{
 };
 
 pub(crate) trait DefineNeverType:
-    'static + CommonTraits + ::mutatis::DefaultMutate<DefaultMutate: ::mutatis::Generate<Self>>
+    'static
+    + CommonTraits
+    + ::mutatis::DefaultMutate<DefaultMutate: ::mutatis::Generate<Self>>
+    + ::borsh::BorshSerialize
+    + ::borsh::BorshDeserialize
 {
     fn paren_panic_args(&self) -> impl IntoTokens + ToTokens;
     fn ty(&self) -> impl IntoTokens + ToTokens;
 }
 
-#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate, ::ref_cast::RefCast)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Arbitrary,
+    ::mutatis::Mutate,
+    ::borsh::BorshSerialize,
+    ::borsh::BorshDeserialize,
+    ::ref_cast::RefCast,
+)]
 #[repr(transparent)]
 #[arbitrary(bound = "T: DefineNeverType")]
 pub(crate) struct NeverType<T: DefineNeverType>(pub T);
@@ -56,7 +69,15 @@ impl<T: DefineNeverType> TypeNonGenericSized for NeverType<T> {
     type ValueNotFromInputSized = Self::ValueNotFromInput;
 }
 
-#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Arbitrary,
+    ::mutatis::Mutate,
+    ::borsh::BorshSerialize,
+    ::borsh::BorshDeserialize,
+)]
 #[arbitrary(bound = "T: DefineNeverType")]
 pub(crate) struct PanicAsNever<T: DefineNeverType>(pub T);
 

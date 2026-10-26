@@ -97,7 +97,11 @@ pub(crate) trait ValueInProgramSized: ValueInProgram {
 }
 
 pub(crate) trait Value:
-    'static + CommonTraits + mutatis::DefaultMutate<DefaultMutate: mutatis::Generate<Self>>
+    'static
+    + CommonTraits
+    + mutatis::DefaultMutate<DefaultMutate: mutatis::Generate<Self>>
+    + ::borsh::BorshSerialize
+    + ::borsh::BorshDeserialize
 {
     type Type: Type;
 
@@ -359,7 +363,8 @@ impl<'a> Arbitrary<'a> for FiniteFloat {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+// TODO: deserialize with validation
+#[derive(Debug, Clone, Copy, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
 pub(crate) struct Finite<F>(F);
 
 impl_many!({
@@ -452,7 +457,15 @@ impl_many!({
         }
     }
 
-    #[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
+    #[derive(
+        Debug,
+        Clone,
+        Copy,
+        Arbitrary,
+        ::mutatis::Mutate,
+        ::borsh::BorshSerialize,
+        ::borsh::BorshDeserialize,
+    )]
     pub(crate) struct TypeOfFiniteFloat;
 
     impl TypeOfFiniteFloat {
@@ -604,24 +617,58 @@ mod value_maybe_from_input;
 
 mod impl_bool;
 
-#[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate)]
+#[derive(
+    Debug, Clone, Arbitrary, ::mutatis::Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize,
+)]
 pub(crate) struct ValueOfStr(String);
 
 mod impl_str;
 
-#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Arbitrary,
+    ::mutatis::Mutate,
+    ::borsh::BorshSerialize,
+    ::borsh::BorshDeserialize,
+)]
 #[arbitrary(bound = "V: Value")]
 pub(crate) struct ValueOfBox<V: Value>(pub V);
 
-#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Arbitrary,
+    ::mutatis::Mutate,
+    ::borsh::BorshSerialize,
+    ::borsh::BorshDeserialize,
+)]
 #[arbitrary(bound = "V: Value")]
 pub(crate) struct ValueOfRc<V: Value>(pub V);
 
-#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Arbitrary,
+    ::mutatis::Mutate,
+    ::borsh::BorshSerialize,
+    ::borsh::BorshDeserialize,
+)]
 #[arbitrary(bound = "V: Value")]
 pub(crate) struct ValueOfArc<V: Value>(pub V);
 
-#[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate)]
+#[derive(
+    //
+    Debug,
+    Clone,
+    Arbitrary,
+    ::mutatis::Mutate,
+    ::borsh::BorshSerialize,
+    ::borsh::BorshDeserialize,
+)]
 #[arbitrary(bound = "V: ValueSized")]
 pub(crate) struct ValueOfCJsonEither<V: ValueSized> {
     pub(crate) ty_other: <V as Value>::Type,
@@ -629,7 +676,15 @@ pub(crate) struct ValueOfCJsonEither<V: ValueSized> {
     pub(crate) is_a: bool,
 }
 
-#[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate)]
+#[derive(
+    //
+    Debug,
+    Clone,
+    Arbitrary,
+    ::mutatis::Mutate,
+    ::borsh::BorshSerialize,
+    ::borsh::BorshDeserialize,
+)]
 #[arbitrary(bound = "V: ValueSized")]
 pub(crate) struct ValueOfExternEither<V: ValueSized> {
     pub(crate) ty_other: <V as Value>::Type,
@@ -637,7 +692,15 @@ pub(crate) struct ValueOfExternEither<V: ValueSized> {
     pub(crate) is_a: bool,
 }
 
-#[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate)]
+#[derive(
+    //
+    Debug,
+    Clone,
+    Arbitrary,
+    ::mutatis::Mutate,
+    ::borsh::BorshSerialize,
+    ::borsh::BorshDeserialize,
+)]
 #[arbitrary(bound = "V: ValueSized")]
 pub(crate) enum ValueOfOption<V: ValueSized> {
     Some(V),
@@ -646,7 +709,15 @@ pub(crate) enum ValueOfOption<V: ValueSized> {
 
 mod option;
 
-#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Arbitrary,
+    ::mutatis::Mutate,
+    ::borsh::BorshSerialize,
+    ::borsh::BorshDeserialize,
+)]
 #[arbitrary(bound = "V: Value")]
 pub(crate) struct ValueOfRef<V: Value>(pub V);
 

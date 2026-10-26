@@ -85,7 +85,7 @@ impl<T: TypeNonGenericSized> TypeNonGenericSized for TypeOfArray<T> {
 
 pub(crate) type ValueOfArray<V> = ValueTopLevelMaybeFromInput<ValueOfArrayTopLevelNotFromInput<V>>;
 
-#[derive(Debug, Clone, ::mutatis::Mutate)]
+#[derive(Debug, Clone, ::mutatis::Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
 #[mutatis(default_mutate = false)]
 pub(crate) struct ValueOfArrayTopLevelNotFromInput<V: Value> {
     ty_item: <V as Value>::Type,
@@ -276,7 +276,8 @@ impl<V: ValueNotFromInputSized> ValueNotFromInputSized for ValueOfArrayTopLevelN
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+// TODO: deserialize with validation
+#[derive(Debug, Clone, Copy, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
 pub(crate) struct ArrayLen(usize);
 
 impl ArrayLen {

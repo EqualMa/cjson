@@ -70,7 +70,7 @@ impl<TT: TypeSized> TypeNonGenericIntoType<TypeOfVec<TT>> for TypeOfVec<TT::NonG
     }
 }
 
-#[derive(Debug, Clone, ::mutatis::Mutate)]
+#[derive(Debug, Clone, ::mutatis::Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
 pub(crate) struct ValueOfVec<V: ValueSized> {
     ty_item: <V as Value>::Type,
     values: Vec<V>,

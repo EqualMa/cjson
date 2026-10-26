@@ -35,9 +35,10 @@ impl<T: TraitSized> DefineSizedBounds for T {
     type ConcreteTypesSized = Self::ConcreteTypes;
 }
 
-#[derive(Debug, ::mutatis::Mutate)]
+#[derive(Debug, ::mutatis::Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
 pub(crate) struct GenericType<B: DefineBounds> {
     #[mutatis(ignore)]
+    #[borsh(skip)]
     bounds: PhantomData<B>,
 }
 
@@ -110,9 +111,18 @@ impl<B: DefineSizedBounds> GenericType<B> {
     }
 }
 
-#[derive(Debug, Arbitrary, ::mutatis::Mutate)]
+#[derive(
+    //
+    Debug,
+    Arbitrary,
+    ::mutatis::Mutate,
+    ::borsh::BorshSerialize,
+    ::borsh::BorshDeserialize,
+)]
 #[arbitrary(bound = "B: DefineBounds")]
-pub(crate) struct InputTypesOfGeneric<B: DefineBounds>(GenericType<B>);
+pub(crate) struct InputTypesOfGeneric<B: DefineBounds>(
+    #[borsh(bound(serialize = "", deserialize = ""))] GenericType<B>,
+);
 
 impl<B: DefineBounds> Clone for InputTypesOfGeneric<B> {
     fn clone(&self) -> Self {

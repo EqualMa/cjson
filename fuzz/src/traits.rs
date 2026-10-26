@@ -40,7 +40,15 @@ pub(crate) trait TraitSized: Trait<Types = Self::TypesSized, TraitSized = Self> 
     type TypesSized: TypeSized;
 }
 
-#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Arbitrary,
+    ::mutatis::Mutate,
+    ::borsh::BorshSerialize,
+    ::borsh::BorshDeserialize,
+)]
 pub(crate) struct CJsonNever;
 
 impl DefineNeverType for CJsonNever {
@@ -373,7 +381,7 @@ macro_rules! define {
                 type TraitSized = expand_ty_or![[$($TraitNameForSized)?] Self];
             }
 
-            #[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate)]
+            #[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
             #[mutatis(default_mutate = false)]
             $vis enum TraitTypes {
                 __Generic(GenericType<$TraitName>),
@@ -458,7 +466,7 @@ macro_rules! define {
                 }}
             }
 
-            #[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate)]
+            #[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
             #[mutatis(default_mutate = false)]
             $vis enum TraitTypesNonGeneric {
                 $(
@@ -541,7 +549,7 @@ macro_rules! define {
                 }
             }
 
-            #[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate)]
+            #[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
             #[mutatis(default_mutate = false)]
             $vis enum ValueMaybeFromInputOfTraitTypes {
                 __FromInput(
@@ -585,7 +593,7 @@ macro_rules! define {
 
             expand_if_else! { [$($TraitNameForSized)?] {
                 // $TraitName might not be Sized
-                #[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate)]
+                #[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
                 #[mutatis(default_mutate = false)]
                 $vis enum TraitInputTypes {
                     __Generic(InputTypesOfGeneric<$TraitName>),
@@ -614,7 +622,7 @@ macro_rules! define {
                     type DefaultMutate = TraitInputTypesMutatorDefault;
                 }
 
-                #[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate)]
+                #[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
                 #[mutatis(default_mutate = false)]
                 $vis enum TraitInputTypesNonGeneric {
                     $(
@@ -649,7 +657,7 @@ macro_rules! define {
                     type DefaultMutate = TraitInputTypesNonGenericMutatorDefault;
                 }
 
-                #[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate)]
+                #[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
                 #[mutatis(default_mutate = false)]
                 $vis enum ValueMaybeFromInputOfTraitInputTypes {
                     __FromInput(ValueFromInputOfTraitInputTypes<$TraitName>),
@@ -687,7 +695,7 @@ macro_rules! define {
                     type DefaultMutate = ValueMaybeFromInputOfTraitInputTypesMutatorDefault;
                 }
 
-                #[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate)]
+                #[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
                 #[mutatis(default_mutate = false)]
                 $vis enum ValueNotFromInputOfTraitInputTypesNonGeneric {$(
                     $TraitVariant(
@@ -1152,7 +1160,7 @@ macro_rules! define {
                 }
             }
 
-            #[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate)]
+            #[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
             #[mutatis(default_mutate = false)]
             $vis enum ValueNotFromInputOfTraitTypesNonGeneric {$(
                 $TraitVariant(<<$VariantType as Type>::NonGeneric as TypeNonGeneric>::ValueNotFromInput),

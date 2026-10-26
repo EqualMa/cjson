@@ -16,7 +16,15 @@ use crate::{
 
 pub(crate) trait TypeOfValueFromInput {}
 
-#[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate)]
+#[derive(
+    //
+    Debug,
+    Clone,
+    Arbitrary,
+    ::mutatis::Mutate,
+    ::borsh::BorshSerialize,
+    ::borsh::BorshDeserialize,
+)]
 #[mutatis(default_mutate = false)]
 #[arbitrary(bound = "T: TypeSized")]
 pub(crate) struct ValueFromInput<T: TypeSized> {
@@ -127,9 +135,18 @@ impl Arbitrary<'_> for Inner {
     }
 }
 
-#[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate)]
+#[derive(
+    //
+    Debug,
+    Clone,
+    Arbitrary,
+    ::mutatis::Mutate,
+    ::borsh::BorshSerialize,
+    ::borsh::BorshDeserialize,
+)]
 #[arbitrary(bound = "B: DefineSizedBounds")]
 pub(crate) struct ValueFromInputOfTrait<B: DefineSizedBounds> {
+    #[borsh(bound(serialize = "", deserialize = ""))]
     ty: GenericType<B>,
 }
 
@@ -181,9 +198,18 @@ impl<B: DefineSizedBounds> ValueFromInputOfTrait<B> {
     }
 }
 
-#[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate)]
+#[derive(
+    //
+    Debug,
+    Clone,
+    Arbitrary,
+    ::mutatis::Mutate,
+    ::borsh::BorshSerialize,
+    ::borsh::BorshDeserialize,
+)]
 #[arbitrary(bound = "B: DefineBounds")]
 pub(crate) struct ValueFromInputOfTraitMaybeSized<B: DefineBounds> {
+    #[borsh(bound(serialize = "", deserialize = ""))]
     ty: GenericType<B>,
 }
 
@@ -252,7 +278,15 @@ impl<B: DefineBounds> ValueFromInputOfTraitMaybeSized<B> {
     }
 }
 
-#[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate)]
+#[derive(
+    //
+    Debug,
+    Clone,
+    Arbitrary,
+    ::mutatis::Mutate,
+    ::borsh::BorshSerialize,
+    ::borsh::BorshDeserialize,
+)]
 #[arbitrary(bound = "T: DefineNeverType")]
 pub(crate) struct NeverValueFromInput<T: DefineNeverType> {
     ty: T,
@@ -331,9 +365,18 @@ impl<T: DefineNeverType> ValueSized for NeverValueFromInput<T> {
     }
 }
 
-#[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate)]
+#[derive(
+    //
+    Debug,
+    Clone,
+    Arbitrary,
+    ::mutatis::Mutate,
+    ::borsh::BorshSerialize,
+    ::borsh::BorshDeserialize,
+)]
 #[arbitrary(bound = "B: DefineBounds")]
 pub(crate) struct ValueFromInputOfTraitInputTypes<B: DefineBounds> {
+    #[borsh(bound(serialize = "", deserialize = ""))]
     ty: InputTypesOfGeneric<B>,
 }
 pub(crate) struct ValueFromInputOfTraitInputTypesToProgram<B: DefineBounds> {

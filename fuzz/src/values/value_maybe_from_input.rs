@@ -9,7 +9,15 @@ use crate::{
     values::{Value, ValueInProgram, ValueInProgramSized, ValueSized},
 };
 
-#[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate)]
+#[derive(
+    //
+    Debug,
+    Clone,
+    Arbitrary,
+    ::mutatis::Mutate,
+    ::borsh::BorshSerialize,
+    ::borsh::BorshDeserialize,
+)]
 #[arbitrary(bound = "V: Value")]
 #[mutatis(default_mutate = false)]
 pub(crate) enum ValueTopLevelMaybeFromInput<V: Value> {

@@ -14,7 +14,15 @@ use crate::{
     },
 };
 
-#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Arbitrary,
+    ::mutatis::Mutate,
+    ::borsh::BorshSerialize,
+    ::borsh::BorshDeserialize,
+)]
 pub(crate) struct TypeOfBool;
 
 impl TypeOfBool {
@@ -37,7 +45,10 @@ impl Value for bool {
         Self::arbitrary(u)
     }
 
-    fn generate_value_of_type(ty: &Self::Type, cx: &mut mutatis::Context) -> mutatis::Result<Self> {
+    fn generate_value_of_type(
+        TypeOfBool {}: &Self::Type,
+        cx: &mut mutatis::Context,
+    ) -> mutatis::Result<Self> {
         Self::DefaultMutate::default().generate(cx)
     }
 

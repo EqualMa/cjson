@@ -179,14 +179,24 @@ impl<'this, TY: TypeNonGeneric, TS: IntoTokens, F: Fn(&'this TY) -> TS> TypeInPr
     }
 }
 
-#[derive(Debug, Clone, Arbitrary)]
+#[derive(Debug, Clone, Arbitrary, ::borsh::BorshSerialize)]
 pub(crate) struct Boxed<T>(pub std::boxed::Box<T>);
+
+impl<T: borsh::BorshDeserialize> borsh::BorshDeserialize for Boxed<T> {
+    fn deserialize_reader<R: std::io::prelude::Read>(reader: &mut R) -> std::io::Result<Self> {
+        T::deserialize_reader(reader).map(Self::new)
+    }
+}
 
 mod boxed;
 mod boxed_mutate;
 
 pub(crate) trait Type:
-    CommonTraits + 'static + mutatis::DefaultMutate<DefaultMutate: mutatis::Generate<Self>>
+    CommonTraits
+    + 'static
+    + mutatis::DefaultMutate<DefaultMutate: mutatis::Generate<Self>>
+    + ::borsh::BorshSerialize
+    + ::borsh::BorshDeserialize
 {
     type ValueMaybeFromInput: Value<Type = Self>;
     type NonGeneric: TypeNonGeneric + TypeNonGenericIntoType<Self>;
@@ -261,7 +271,7 @@ macro_rules! define_union_of_raw_types {
             $Variant:ident $variant_body:tt
         ),+ $(,)? }
     ) => {
-        #[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
+        #[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize,)]
         $vis enum $UnionOfRawTypes {$(
             $Variant,
         )+}
@@ -295,7 +305,7 @@ macro_rules! define_union_of_raw_types {
                 type ValueNotFromInputSized = ValueOfRawTypesNotFromInput;
             }
 
-            #[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
+            #[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
             $vis enum ValueOfRawTypesNotFromInput {$(
                 $Variant $variant_body,
             )+}
@@ -395,7 +405,7 @@ macro_rules! define_union_of_non_generic_types {
             $Variant:ident($VariantType:ty)
         ),+ $(,)? }
     ) => {
-        #[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
+        #[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
         $vis enum $UnionOfNonGenericTypes {$(
             $Variant($VariantType),
         )+}
@@ -429,7 +439,7 @@ macro_rules! define_union_of_non_generic_types {
                 type ValueNotFromInputSized = ValueOfNonGenericTypesNotFromInput;
             }
 
-            #[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
+            #[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
             $vis enum ValueOfNonGenericTypesNotFromInput {$(
                 $Variant(<$VariantType as TypeNonGeneric>::ValueNotFromInput),
             )+}
@@ -515,15 +525,55 @@ define_union_of_non_generic_types!(
     }
 );
 
-#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Arbitrary,
+    ::mutatis::Mutate,
+    ::borsh::BorshSerialize,
+    ::borsh::BorshDeserialize,
+)]
 pub(crate) struct CJsonNull;
-#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Arbitrary,
+    ::mutatis::Mutate,
+    ::borsh::BorshSerialize,
+    ::borsh::BorshDeserialize,
+)]
 pub(crate) struct CJsonFalse;
-#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Arbitrary,
+    ::mutatis::Mutate,
+    ::borsh::BorshSerialize,
+    ::borsh::BorshDeserialize,
+)]
 pub(crate) struct CJsonTrue;
-#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Arbitrary,
+    ::mutatis::Mutate,
+    ::borsh::BorshSerialize,
+    ::borsh::BorshDeserialize,
+)]
 pub(crate) struct CJsonEmptyArray;
-#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Arbitrary,
+    ::mutatis::Mutate,
+    ::borsh::BorshSerialize,
+    ::borsh::BorshDeserialize,
+)]
 pub(crate) struct CJsonEmptyObject;
 
 impl_many!({
@@ -577,8 +627,9 @@ impl_many!({
     }
 });
 
+// TODO: deserialize with validation
 /// `Length 1..=12`
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
 pub(crate) struct CJsonTuple<T>(Vec<T>);
 
 impl CJsonTuple<()> {
@@ -589,7 +640,15 @@ impl CJsonTuple<()> {
 mod mutate_tuple;
 mod tuple;
 
-#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Arbitrary,
+    ::mutatis::Mutate,
+    ::borsh::BorshSerialize,
+    ::borsh::BorshDeserialize,
+)]
 pub(crate) enum JsonLiteral {
     Null(CJsonNull),
     False(CJsonFalse),
@@ -796,7 +855,16 @@ impl RawType for f64 {
     }
 }
 
-#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate, ::ref_cast::RefCast)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Arbitrary,
+    ::mutatis::Mutate,
+    ::ref_cast::RefCast,
+    ::borsh::BorshSerialize,
+    ::borsh::BorshDeserialize,
+)]
 #[repr(transparent)]
 #[arbitrary(bound = "T: TypeSized")]
 pub(crate) struct TypeOfSlice<T: TypeSized>(T);
@@ -809,31 +877,83 @@ impl<T: TypeSized> From<T> for TypeOfSlice<T> {
 
 mod type_of_slice;
 
-#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Arbitrary,
+    ::mutatis::Mutate,
+    ::borsh::BorshSerialize,
+    ::borsh::BorshDeserialize,
+)]
 pub(crate) struct TypeOfStr;
 
-#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Arbitrary,
+    ::mutatis::Mutate,
+    ::borsh::BorshSerialize,
+    ::borsh::BorshDeserialize,
+)]
 pub(crate) struct TypeOfString;
 
 pub(crate) type ImplTrait<T> = Boxed<<T as Trait>::Types>;
 
 // TODO: should we rename this to TypeOfRefWithElidedLifetime<T> ?
-#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate, ::ref_cast::RefCast)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Arbitrary,
+    ::mutatis::Mutate,
+    ::borsh::BorshSerialize,
+    ::borsh::BorshDeserialize,
+    ::ref_cast::RefCast,
+)]
 #[repr(transparent)]
 #[arbitrary(bound = "T: Type")]
 pub(crate) struct TypeOfRef<T: Type>(pub T);
 
-#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate, ::ref_cast::RefCast)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Arbitrary,
+    ::mutatis::Mutate,
+    ::borsh::BorshSerialize,
+    ::borsh::BorshDeserialize,
+    ::ref_cast::RefCast,
+)]
 #[repr(transparent)]
 #[arbitrary(bound = "T: Type")]
 pub(crate) struct TypeOfBox<T: Type>(T);
 
-#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate, ::ref_cast::RefCast)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Arbitrary,
+    ::mutatis::Mutate,
+    ::borsh::BorshSerialize,
+    ::borsh::BorshDeserialize,
+    ::ref_cast::RefCast,
+)]
 #[repr(transparent)]
 #[arbitrary(bound = "T: Type")]
 pub(crate) struct TypeOfRc<T: Type>(T);
 
-#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate, ::ref_cast::RefCast)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Arbitrary,
+    ::mutatis::Mutate,
+    ::borsh::BorshSerialize,
+    ::borsh::BorshDeserialize,
+    ::ref_cast::RefCast,
+)]
 #[repr(transparent)]
 #[arbitrary(bound = "T: Type")]
 pub(crate) struct TypeOfArc<T: Type>(T);
@@ -841,13 +961,30 @@ pub(crate) struct TypeOfArc<T: Type>(T);
 mod pointer;
 
 /// Array types whose LEN is not generic.
-#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Arbitrary,
+    ::mutatis::Mutate,
+    ::borsh::BorshSerialize,
+    ::borsh::BorshDeserialize,
+)]
 #[arbitrary(bound = "T: TypeSized")]
 pub(crate) struct TypeOfArray<T: TypeSized>(T, array::ArrayLen);
 
 mod array;
 
-#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate, ::ref_cast::RefCast)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Arbitrary,
+    ::mutatis::Mutate,
+    ::borsh::BorshSerialize,
+    ::borsh::BorshDeserialize,
+    ::ref_cast::RefCast,
+)]
 #[repr(transparent)]
 #[arbitrary(bound = "T: TypeSized")]
 pub(crate) struct TypeOfVec<T: TypeSized>(T);
@@ -860,33 +997,91 @@ impl<T: TypeSized> From<T> for TypeOfVec<T> {
 
 mod type_of_vec;
 
-#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate, ::ref_cast::RefCast)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Arbitrary,
+    ::mutatis::Mutate,
+    ::ref_cast::RefCast,
+    ::borsh::BorshSerialize,
+    ::borsh::BorshDeserialize,
+)]
 #[repr(transparent)]
 pub(crate) struct CJsonArrayOfIter<T>(T);
 
-#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate, ::ref_cast::RefCast)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Arbitrary,
+    ::mutatis::Mutate,
+    ::ref_cast::RefCast,
+    ::borsh::BorshSerialize,
+    ::borsh::BorshDeserialize,
+)]
 #[repr(transparent)]
 pub(crate) struct CJsonObjectOfIter<T>(T);
 
 mod array_or_object_of_iter;
 
-#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Arbitrary,
+    ::mutatis::Mutate,
+    ::borsh::BorshSerialize,
+    ::borsh::BorshDeserialize,
+)]
 pub(crate) struct CJsonChainArray<T>(T, T);
-#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Arbitrary,
+    ::mutatis::Mutate,
+    ::borsh::BorshSerialize,
+    ::borsh::BorshDeserialize,
+)]
 pub(crate) struct CJsonChainObject<T>(T, T);
-#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Arbitrary,
+    ::mutatis::Mutate,
+    ::borsh::BorshSerialize,
+    ::borsh::BorshDeserialize,
+)]
 pub(crate) struct CJsonChainString<T>(T, T);
 
 mod chain;
 
 /// Either of same set of types
-#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Arbitrary,
+    ::mutatis::Mutate,
+    ::borsh::BorshSerialize,
+    ::borsh::BorshDeserialize,
+)]
 pub(crate) struct CJsonEither<T> {
     ty_a: T,
     ty_b: T,
 }
 
-#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Arbitrary,
+    ::mutatis::Mutate,
+    ::borsh::BorshSerialize,
+    ::borsh::BorshDeserialize,
+)]
 pub(crate) struct ExternEither<T> {
     ty_a: T,
     ty_b: T,
@@ -894,7 +1089,16 @@ pub(crate) struct ExternEither<T> {
 
 mod either;
 
-#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate, ::ref_cast::RefCast)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Arbitrary,
+    ::mutatis::Mutate,
+    ::borsh::BorshSerialize,
+    ::borsh::BorshDeserialize,
+    ::ref_cast::RefCast,
+)]
 #[repr(transparent)]
 pub(crate) struct TypeOfOption<T>(pub T);
 
@@ -918,7 +1122,15 @@ impl WrapInnerType for RefInnerType {
     }
 }
 
-#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Arbitrary,
+    ::mutatis::Mutate,
+    ::borsh::BorshSerialize,
+    ::borsh::BorshDeserialize,
+)]
 pub(crate) struct Tuple<T>(pub T);
 
 impl_many!({

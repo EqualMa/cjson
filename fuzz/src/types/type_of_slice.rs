@@ -72,7 +72,7 @@ impl<TT: TypeSized> TypeNonGenericIntoType<TypeOfSlice<TT>> for TypeOfSlice<TT::
     }
 }
 
-#[derive(Debug, Clone, ::mutatis::Mutate)]
+#[derive(Debug, Clone, ::mutatis::Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
 #[mutatis(default_mutate = false)]
 pub(crate) struct ValueOfSlice<V: ValueSized> {
     ty_item: V::Type,
