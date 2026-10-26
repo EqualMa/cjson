@@ -133,7 +133,7 @@ impl<T: ?Sized + TypeInProgram> TypeInProgram for Box<T> {
     }
 }
 
-pub(crate) trait TypeInProgramErased {
+pub(crate) trait ErasedTypeInProgram {
     type ErasedTypeNonGeneric: TypeNonGeneric;
     fn erased_to_ty(&self) -> TokenStream;
     fn erased_generate_sample_inputs<'a, 'g>(
@@ -142,7 +142,7 @@ pub(crate) trait TypeInProgramErased {
     ) -> mutatis::Result<GeneratedGenericType<'a, 'g, Self::ErasedTypeNonGeneric>>;
 }
 
-impl<T: ?Sized + TypeInProgram> TypeInProgramErased for T {
+impl<T: ?Sized + TypeInProgram> ErasedTypeInProgram for T {
     type ErasedTypeNonGeneric = T::TypeNonGeneric;
 
     fn erased_to_ty(&self) -> TokenStream {
@@ -156,6 +156,29 @@ impl<T: ?Sized + TypeInProgram> TypeInProgramErased for T {
         T::generate_sample_inputs(self, g)
     }
 }
+
+impl_many!({
+    {
+        {
+            type TIP<'a, TNG> = dyn 'a + ErasedTypeInProgram<ErasedTypeNonGeneric = TNG>;
+        }
+    }
+
+    impl<TNG: TypeNonGeneric> TypeInProgram for TIP<'_, TNG> {
+        fn to_ty(&self) -> impl IntoTokens {
+            Self::erased_to_ty(self)
+        }
+
+        type TypeNonGeneric = TNG;
+
+        fn generate_sample_inputs<'a, 'g>(
+            &'a self,
+            g: GeneratingSampleInputs<'g>,
+        ) -> mutatis::Result<GeneratedGenericType<'a, 'g, Self::TypeNonGeneric>> {
+            Self::erased_generate_sample_inputs(self, g)
+        }
+    }
+});
 
 pub(crate) struct TypeNonGenericToProgram<
     'a,

@@ -3,7 +3,10 @@ use mutatis::Mutate;
 use proc_macro2::TokenStream;
 use typed_quote::{IntoTokens, ToTokens, quote};
 
-use crate::{macros::AnythingInProgram, program::GeneratingSampleInputs};
+use crate::{
+    macros::{AnythingInProgram, ErasedAnythingInProgram, ValueOfErasedAnythingInProgram},
+    program::GeneratingSampleInputs,
+};
 
 use super::ToProgram;
 
@@ -99,7 +102,9 @@ impl<T: ToProgram, P: Punct> MaybeWithTrailing<T, P> {
     ) -> MaybeWithTrailingToProgram<
         '_,
         T,
-        impl use<'_, T, P> + AnythingInProgram,
+        // should be erased to avoid `overflow evaluating the requirement`
+        // impl use<'_, T, P> + AnythingInProgram,
+        Box<ValueOfErasedAnythingInProgram<dyn '_ + ErasedAnythingInProgram>>,
         impl use<'_, T, P> + ToTokens,
     > {
         let Self {
@@ -113,7 +118,7 @@ impl<T: ToProgram, P: Punct> MaybeWithTrailing<T, P> {
         MaybeWithTrailingToProgram {
             segments: segments
                 .iter()
-                .map(|v| (v, T::to_program(v, ctx.as_mut())))
+                .map(|v| (v, T::to_program(v, ctx.as_mut()).box_erased()))
                 .collect(),
             trailing_comma: *trailing_comma,
             punct,

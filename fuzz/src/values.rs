@@ -136,6 +136,121 @@ impl<T: ?Sized + ValueInProgramSized> ValueInProgramSized for Box<T> {
     }
 }
 
+pub(crate) trait ErasedValueInProgram {
+    fn erased_ty(&self) -> TokenStream;
+    fn erased_to_expr_of_ref(&self) -> TokenStream;
+    fn erased_to_expr_of_box(&self) -> TokenStream;
+    fn erased_to_expr_of_rc(&self) -> TokenStream;
+    fn erased_to_expr_of_arc(&self) -> TokenStream;
+    fn erased_to_serde_expr(&self) -> TokenStream;
+    fn erased_to_serde_json_value_expr(&self) -> TokenStream;
+    fn erased_generate_sample_inputs(&self, g: GeneratingSampleInputs<'_>) -> mutatis::Result<()>;
+}
+
+pub(crate) trait ErasedValueInProgramSized {
+    fn erased_to_expr(&self) -> TokenStream;
+}
+
+impl<T: ?Sized + ValueInProgram> ErasedValueInProgram for T {
+    fn erased_ty(&self) -> TokenStream {
+        T::ty(self).into_token_stream2()
+    }
+
+    fn erased_to_expr_of_ref(&self) -> TokenStream {
+        T::to_expr_of_ref(self).into_token_stream2()
+    }
+
+    fn erased_to_expr_of_box(&self) -> TokenStream {
+        T::to_expr_of_box(self).into_token_stream2()
+    }
+
+    fn erased_to_expr_of_rc(&self) -> TokenStream {
+        T::to_expr_of_rc(self).into_token_stream2()
+    }
+
+    fn erased_to_expr_of_arc(&self) -> TokenStream {
+        T::to_expr_of_arc(self).into_token_stream2()
+    }
+
+    fn erased_to_serde_expr(&self) -> TokenStream {
+        T::to_serde_expr(self).into_token_stream2()
+    }
+
+    fn erased_to_serde_json_value_expr(&self) -> TokenStream {
+        T::to_serde_json_value_expr(self).into_token_stream2()
+    }
+
+    fn erased_generate_sample_inputs(&self, g: GeneratingSampleInputs<'_>) -> mutatis::Result<()> {
+        T::generate_sample_inputs(self, g)
+    }
+}
+
+impl<T: ?Sized + ValueInProgramSized> ErasedValueInProgramSized for T {
+    fn erased_to_expr(&self) -> TokenStream {
+        T::to_expr(self).into_token_stream2()
+    }
+}
+
+impl_many!({
+    {
+        {
+            type VIP<'a> = dyn 'a + ErasedValueInProgram;
+            type VIPSized<'a> = dyn 'a + ErasedValueInProgramSized;
+        }
+    }
+
+    impl_many!({
+        {
+            {
+                use VIP as THIS;
+            }
+            {
+                use VIPSized as THIS;
+            }
+        }
+
+        impl ValueInProgram for THIS<'_> {
+            fn ty(&self) -> impl IntoTokens {
+                Self::erased_ty(self)
+            }
+
+            fn to_expr_of_ref(&self) -> impl IntoTokens {
+                Self::erased_to_expr_of_ref(self)
+            }
+
+            fn to_expr_of_box(&self) -> impl IntoTokens {
+                Self::erased_to_expr_of_box(self)
+            }
+
+            fn to_expr_of_rc(&self) -> impl IntoTokens {
+                Self::erased_to_expr_of_rc(self)
+            }
+
+            fn to_expr_of_arc(&self) -> impl IntoTokens {
+                Self::erased_to_expr_of_arc(self)
+            }
+
+            fn to_serde_expr(&self) -> impl IntoTokens {
+                Self::erased_to_serde_expr(self)
+            }
+
+            fn to_serde_json_value_expr(&self) -> impl IntoTokens {
+                Self::erased_to_serde_json_value_expr(self)
+            }
+
+            fn generate_sample_inputs(&self, g: GeneratingSampleInputs<'_>) -> mutatis::Result<()> {
+                Self::erased_generate_sample_inputs(self, g)
+            }
+        }
+    });
+
+    impl ValueInProgramSized for VIPSized<'_> {
+        fn to_expr(&self) -> impl IntoTokens {
+            Self::erased_to_expr(self)
+        }
+    }
+});
+
 pub(crate) trait Value:
     'static
     + CommonTraits
