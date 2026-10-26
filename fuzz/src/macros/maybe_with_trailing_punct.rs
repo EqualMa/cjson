@@ -3,6 +3,8 @@ use mutatis::Mutate;
 use proc_macro2::TokenStream;
 use typed_quote::{IntoTokens, ToTokens, quote};
 
+use crate::{macros::AnythingInProgram, program::GeneratingSampleInputs};
+
 use super::ToProgram;
 
 pub(crate) trait Punct: Default {
@@ -47,19 +49,20 @@ impl<T, P> MaybeWithTrailing<T, P> {
     }
 }
 
-impl<T: ToProgram, P: Punct> ToProgram for MaybeWithTrailing<T, P> {
-    fn to_program(
-        &self,
-        ctx: &mut crate::program::ProgramContext,
-    ) -> impl use<'_, T, P> + IntoTokens {
+pub(crate) struct MaybeWithTrailingToProgram<'a, T, TP: AnythingInProgram, P: ToTokens> {
+    pub segments: Vec<(&'a T, TP)>,
+    pub trailing_comma: bool,
+    pub punct: P,
+}
+
+impl<T, TP: AnythingInProgram, P: ToTokens> MaybeWithTrailingToProgram<'_, T, TP, P> {
+    pub(crate) fn to_tokens(&self) -> impl IntoTokens {
         let Self {
             segments,
             trailing_comma,
             punct,
         } = self;
         let mut ts = TokenStream::new();
-
-        let punct = punct.to_punct();
 
         let mut not_first = false;
         segments.iter().for_each(|seg| {
@@ -68,7 +71,7 @@ impl<T: ToProgram, P: Punct> ToProgram for MaybeWithTrailing<T, P> {
             } else {
                 not_first = true;
             }
-            ts.extend([seg.to_program(ctx).into_token_stream2()]);
+            ts.extend([seg.1.to_tokens().into_token_stream2()]);
         });
 
         if *trailing_comma {
@@ -76,6 +79,45 @@ impl<T: ToProgram, P: Punct> ToProgram for MaybeWithTrailing<T, P> {
         }
 
         ts
+    }
+
+    pub(crate) fn generate_sample_inputs(
+        &self,
+        mut g: GeneratingSampleInputs<'_>,
+    ) -> mutatis::Result<()> {
+        self.segments
+            .iter()
+            .map(|(_, seg_in_program)| seg_in_program.generate_sample_inputs(g.as_mut()))
+            .collect()
+    }
+}
+
+impl<T: ToProgram, P: Punct> MaybeWithTrailing<T, P> {
+    pub(crate) fn to_program(
+        &self,
+        mut ctx: crate::program::ProgramContext<'_, '_>,
+    ) -> MaybeWithTrailingToProgram<
+        '_,
+        T,
+        impl use<'_, T, P> + AnythingInProgram,
+        impl use<'_, T, P> + ToTokens,
+    > {
+        let Self {
+            segments,
+            trailing_comma,
+            punct,
+        } = self;
+
+        let punct = punct.to_punct();
+
+        MaybeWithTrailingToProgram {
+            segments: segments
+                .iter()
+                .map(|v| (v, T::to_program(v, ctx.as_mut())))
+                .collect(),
+            trailing_comma: *trailing_comma,
+            punct,
+        }
     }
 }
 

@@ -1,16 +1,17 @@
 use arbitrary::Arbitrary;
-use typed_quote::{IntoTokens, quote};
+use typed_quote::{IntoTokens, ToTokens, quote};
 
 use crate::{
     common_traits::CommonTraits,
     program::ProgramContext,
     types::{
-        Type, TypeNonGeneric, TypeNonGenericIntoTypeWithInto, TypeNonGenericSized, TypeSized,
-        impl_type_for_non_generic, impl_type_for_sized,
+        Type, TypeNonGeneric, TypeNonGenericIntoTypeWithInto, TypeNonGenericSized,
+        TypeNonGenericToProgram, TypeSized, impl_type_for_non_generic, impl_type_for_sized,
     },
     value_from_input::NeverValueFromInput,
     values::{
-        Value, ValueNotFromInput, ValueNotFromInputSized, ValueSized,
+        Value, ValueInProgramSized, ValueNotFromInput, ValueNotFromInputSized,
+        ValueNotFromInputSizedToProgram, ValueSized,
         impl_pointer_value_not_from_input_to_into_tokens, impl_pointer_value_to_program,
     },
 };
@@ -18,11 +19,12 @@ use crate::{
 pub(crate) trait DefineNeverType:
     'static + CommonTraits + ::mutatis::DefaultMutate<DefaultMutate: ::mutatis::Generate<Self>>
 {
-    fn paren_panic_args(&self) -> impl IntoTokens;
-    fn ty(&self) -> impl IntoTokens;
+    fn paren_panic_args(&self) -> impl IntoTokens + ToTokens;
+    fn ty(&self) -> impl IntoTokens + ToTokens;
 }
 
-#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
+#[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate, ::ref_cast::RefCast)]
+#[repr(transparent)]
 #[arbitrary(bound = "T: DefineNeverType")]
 pub(crate) struct NeverType<T: DefineNeverType>(pub T);
 
@@ -38,8 +40,10 @@ impl<T: DefineNeverType> TypeNonGenericIntoTypeWithInto for NeverType<T> {}
 impl<T: DefineNeverType> TypeNonGeneric for NeverType<T> {
     type ValueNotFromInput = PanicAsNever<T>;
 
-    fn type_non_generic_to_into_tokens(&self) -> impl IntoTokens {
-        self.0.ty()
+    fn type_non_generic_to_program(
+        &self,
+    ) -> impl crate::types::TypeInProgram<TypeNonGeneric = Self> {
+        TypeNonGenericToProgram(self, |_| self.0.ty())
     }
     type TopLevelInputTypeNonGeneric = Self::TopLevelInputType;
 }
@@ -70,8 +74,11 @@ impl<T: DefineNeverType> Value for PanicAsNever<T> {
         Ok(Self(ty.clone()))
     }
 
-    fn value_to_serde(&self, ctx: &mut ProgramContext) -> impl use<'_, T> + IntoTokens {
-        self.value_to_program(ctx)
+    fn generate_value_of_type(
+        NeverType(ty): &Self::Type,
+        _: &mut mutatis::Context,
+    ) -> mutatis::Result<Self> {
+        Ok(Self(ty.clone()))
     }
 
     impl_pointer_value_to_program! {'_, T}
@@ -79,8 +86,11 @@ impl<T: DefineNeverType> Value for PanicAsNever<T> {
 
 impl<T: DefineNeverType> ValueSized for PanicAsNever<T> {
     type TypeSized = Self::Type;
-    fn value_to_program(&self, _: &mut ProgramContext) -> impl use<'_, T> + IntoTokens {
-        self.value_not_from_input_to_into_tokens()
+    fn value_sized_to_program(
+        &self,
+        _: ProgramContext<'_, '_>,
+    ) -> impl use<'_, T> + ValueInProgramSized {
+        self.value_not_from_input_sized_to_program()
     }
 }
 
@@ -96,9 +106,11 @@ impl<T: DefineNeverType> ValueNotFromInput for PanicAsNever<T> {
 
 impl<T: DefineNeverType> ValueNotFromInputSized for PanicAsNever<T> {
     type TypeNonGenericSized = Self::Type;
-    fn value_not_from_input_to_into_tokens(&self) -> impl IntoTokens {
+    fn value_not_from_input_sized_to_program(&self) -> impl ValueInProgramSized {
         let paren_panic_args = self.0.paren_panic_args();
         let ty = self.0.ty();
-        quote!( panic! #paren_panic_args as #ty )
+        let ty2 = self.0.ty();
+        let ts = quote!( panic! #paren_panic_args as #ty );
+        ValueNotFromInputSizedToProgram::new(ty2, ts)
     }
 }

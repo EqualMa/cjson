@@ -1,30 +1,49 @@
 use arbitrary::Arbitrary;
+use mutatis::Generate;
 use typed_quote::{IntoTokens, quote};
 
 use crate::{
     program::ProgramContext,
     types::{
-        Type, TypeNonGeneric, TypeNonGenericIntoType, TypeNonGenericSized, TypeOfVec, TypeSized,
-        impl_type_of_array::{ArrayLen, ValueOfArrayTopLevelNotFromInput},
+        Type, TypeInProgram, TypeNonGeneric, TypeNonGenericIntoType, TypeNonGenericSized,
+        TypeOfVec, TypeSized,
+        array::{ArrayLen, ValueOfArrayToProgram, ValueOfArrayTopLevelNotFromInput},
     },
-    values::{Value, ValueNotFromInput, ValueNotFromInputSized, ValueSized},
+    values::{
+        Value, ValueInProgram, ValueInProgramSized, ValueNotFromInput, ValueNotFromInputSized,
+        ValueSized, ValueTopLevelMaybeFromInput,
+    },
 };
 
 use super::{TypeOfArray, TypeOfSlice};
 
-impl<T: TypeSized> Type for TypeOfSlice<T> {
-    type NonGeneric = TypeOfSlice<T::NonGeneric>;
-    type ValueMaybeFromInput = ValueOfSlice<T::ValueMaybeFromInput>;
-    fn type_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, T> + IntoTokens {
-        let ty_item = self.0.type_to_program(ctx);
+pub(crate) struct TypeOfSliceToProgram<T>(T);
+
+impl<T: TypeInProgram<TypeNonGeneric: TypeNonGenericSized>> TypeInProgram
+    for TypeOfSliceToProgram<T>
+{
+    type TypeNonGeneric = TypeOfSlice<T::TypeNonGeneric>;
+    fn to_ty(&self) -> impl IntoTokens {
+        let ty_item = self.0.to_ty();
         quote!([#ty_item])
     }
-    fn get_concrete_type_in<'a>(
+    fn generate_sample_inputs<'a, 'g>(
         &'a self,
-        cts: &'a crate::program::ConcreteTypes,
-    ) -> std::borrow::Cow<'a, Self::NonGeneric> {
-        let ty_item = self.0.get_concrete_type_in(cts);
-        std::borrow::Cow::Owned(TypeOfSlice(ty_item.into_owned()))
+        g: crate::program::GeneratingSampleInputs<'g>,
+    ) -> mutatis::Result<super::GeneratedGenericType<'a, 'g, Self::TypeNonGeneric>> {
+        self.0.generate_sample_inputs(g).map(|v| v.cast())
+    }
+}
+
+impl<T: TypeSized> Type for TypeOfSlice<T> {
+    type NonGeneric = TypeOfSlice<T::NonGeneric>;
+    type ValueMaybeFromInput = ValueTopLevelMaybeFromInput<ValueOfSlice<T::ValueMaybeFromInput>>;
+
+    fn type_to_program(
+        &self,
+        ctx: ProgramContext<'_, '_>,
+    ) -> impl use<'_, T> + TypeInProgram<TypeNonGeneric = Self::NonGeneric> {
+        TypeOfSliceToProgram(self.0.type_to_program(ctx))
     }
 
     type TopLevelInputType = TypeOfVec<T>;
@@ -38,21 +57,13 @@ impl<T: TypeSized> Type for TypeOfSlice<T> {
         TypeOfVec(ty_item.clone())
     }
 }
-impl<T: TypeSized> TypeSized for TypeOfSlice<T> {
-    type ValueMaybeFromInputSized = Self::ValueMaybeFromInput;
-    type NonGenericSized = Self::NonGeneric;
-}
 impl<T: TypeNonGenericSized> TypeNonGeneric for TypeOfSlice<T> {
     type ValueNotFromInput = ValueOfSlice<T::ValueNotFromInput>;
 
-    fn type_non_generic_to_into_tokens(&self) -> impl IntoTokens {
-        let ty_item = self.0.type_non_generic_to_into_tokens();
-        quote!([#ty_item])
+    fn type_non_generic_to_program(&self) -> impl TypeInProgram<TypeNonGeneric = Self> {
+        TypeOfSliceToProgram(self.0.type_non_generic_to_program())
     }
     type TopLevelInputTypeNonGeneric = Self::TopLevelInputType;
-}
-impl<T: TypeNonGenericSized> TypeNonGenericSized for TypeOfSlice<T> {
-    type ValueNotFromInputSized = Self::ValueNotFromInput;
 }
 
 impl<TT: TypeSized> TypeNonGenericIntoType<TypeOfSlice<TT>> for TypeOfSlice<TT::NonGeneric> {
@@ -97,6 +108,49 @@ impl<V: ValueSized> From<ValueOfArrayTopLevelNotFromInput<V>> for ValueOfSlice<V
     }
 }
 
+pub(crate) struct ValueOfSliceToProgram<T, V>(ValueOfArrayToProgram<T, V>);
+
+impl<T: TypeInProgram, V: ValueInProgramSized> ValueInProgram for ValueOfSliceToProgram<T, V> {
+    fn ty(&self) -> impl IntoTokens {
+        let ty_item = self.0.ty_item.to_ty();
+        quote!([#ty_item])
+    }
+    fn to_expr_of_ref(&self) -> impl IntoTokens {
+        let ref_arr = self.0.to_expr_of_ref();
+        quote!( #ref_arr as &[_] )
+    }
+
+    fn to_expr_of_box(&self) -> impl IntoTokens {
+        let box_arr = self.0.to_expr_of_box();
+        quote!(#box_arr as Box<[_]>)
+    }
+
+    fn to_expr_of_rc(&self) -> impl IntoTokens {
+        let rc_arr = self.0.to_expr_of_rc();
+        quote!(#rc_arr as ::std::rc::Rc<[_]>)
+    }
+
+    fn to_expr_of_arc(&self) -> impl IntoTokens {
+        let arc_arr = self.0.to_expr_of_arc();
+        quote!(#arc_arr as ::std::sync::Arc<[_]>)
+    }
+
+    fn to_serde_expr(&self) -> impl IntoTokens {
+        self.0.to_serde_expr()
+    }
+
+    fn to_serde_json_value_expr(&self) -> impl IntoTokens {
+        self.0.to_serde_json_value_expr()
+    }
+
+    fn generate_sample_inputs(
+        &self,
+        g: crate::program::GeneratingSampleInputs<'_>,
+    ) -> mutatis::Result<()> {
+        self.0.generate_sample_inputs(g)
+    }
+}
+
 impl<V: ValueSized> Value for ValueOfSlice<V> {
     type Type = TypeOfSlice<V::Type>;
     fn ty(&self) -> Self::Type {
@@ -115,50 +169,31 @@ impl<V: ValueSized> Value for ValueOfSlice<V> {
         Ok(val_array.into())
     }
 
-    fn value_to_serde(&self, ctx: &mut ProgramContext) -> impl use<'_, V> + IntoTokens {
-        self.val_array().value_to_serde(ctx).into_token_stream2()
+    fn generate_value_of_type(
+        TypeOfSlice(ty_item): &Self::Type,
+        cx: &mut mutatis::Context,
+    ) -> mutatis::Result<Self> {
+        let len = <ArrayLen as ::mutatis::DefaultMutate>::DefaultMutate::default().generate(cx)?;
+        let ty_array = TypeOfArray(ty_item.clone(), len);
+
+        let val_array =
+            ValueOfArrayTopLevelNotFromInput::<V>::generate_value_of_type(&ty_array, cx)?;
+
+        Ok(val_array.into())
     }
 
-    fn value_to_serde_json_value(&self, ctx: &mut ProgramContext) -> impl use<'_, V> + IntoTokens {
-        self.val_array()
-            .value_to_serde_json_value(ctx)
-            .into_token_stream2()
-    }
-
-    fn ref_value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, V> + IntoTokens {
-        let arr = self.val_array().value_to_program(ctx).into_token_stream2();
-        quote!( &(#arr) as &[_] )
-    }
-
-    fn box_value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, V> + IntoTokens {
-        let box_arr = self
-            .val_array()
-            .box_value_to_program(ctx)
-            .into_token_stream2();
-        quote!(#box_arr as Box<[_]>)
-    }
-
-    fn rc_value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, V> + IntoTokens {
-        let rc_arr = self
-            .val_array()
-            .rc_value_to_program(ctx)
-            .into_token_stream2();
-        quote!(#rc_arr as ::std::rc::Rc<[_]>)
-    }
-
-    fn arc_value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, V> + IntoTokens {
-        let arc_arr = self
-            .val_array()
-            .arc_value_to_program(ctx)
-            .into_token_stream2();
-        quote!(#arc_arr as ::std::sync::Arc<[_]>)
-    }
-}
-
-impl<V: ValueSized> ValueSized for ValueOfSlice<V> {
-    type TypeSized = Self::Type;
-    fn value_to_program(&self, _: &mut ProgramContext) -> impl use<'_, V> + IntoTokens {
-        crate::values::cannot_initiate("value of slice <[_]> in value_to_program")
+    fn value_to_program(
+        &self,
+        mut ctx: ProgramContext<'_, '_>,
+    ) -> impl use<'_, V> + ValueInProgram {
+        ValueOfSliceToProgram(ValueOfArrayToProgram {
+            ty_item: self.ty_item.type_to_program(ctx.as_mut()),
+            values: self
+                .values
+                .iter()
+                .map(|v| v.value_sized_to_program(ctx.as_mut()))
+                .collect(),
+        })
     }
 }
 
@@ -175,44 +210,14 @@ impl<V: ValueNotFromInputSized> ValueNotFromInput for ValueOfSlice<V> {
         self.values.iter().any(V::is_unreachable)
     }
 
-    fn ref_value_not_from_input_to_into_tokens(&self) -> impl IntoTokens {
-        let arr = self
-            .val_array()
-            .value_not_from_input_to_into_tokens()
-            .into_token_stream2();
-        quote!( &(#arr) as &[_] )
-    }
-
-    fn box_value_not_from_input_to_into_tokens(&self) -> impl IntoTokens {
-        let box_arr = self
-            .val_array()
-            .box_value_not_from_input_to_into_tokens()
-            .into_token_stream2();
-        quote!(#box_arr as Box<[_]>)
-    }
-
-    fn rc_value_not_from_input_to_into_tokens(&self) -> impl IntoTokens {
-        let rc_arr = self
-            .val_array()
-            .rc_value_not_from_input_to_into_tokens()
-            .into_token_stream2();
-        quote!(#rc_arr as ::std::rc::Rc<[_]>)
-    }
-
-    fn arc_value_not_from_input_to_into_tokens(&self) -> impl IntoTokens {
-        let arc_arr = self
-            .val_array()
-            .arc_value_not_from_input_to_into_tokens()
-            .into_token_stream2();
-        quote!(#arc_arr as ::std::sync::Arc<[_]>)
-    }
-}
-
-impl<V: ValueNotFromInputSized> ValueNotFromInputSized for ValueOfSlice<V> {
-    type TypeNonGenericSized = Self::TypeNonGeneric;
-    fn value_not_from_input_to_into_tokens(&self) -> impl IntoTokens {
-        crate::values::cannot_initiate(
-            "value of slice <[_]> in value_not_from_input_to_into_tokens",
-        )
+    fn value_not_from_input_to_program(&self) -> impl ValueInProgram {
+        ValueOfSliceToProgram(ValueOfArrayToProgram {
+            ty_item: self.ty_item.type_non_generic_to_program(),
+            values: self
+                .values
+                .iter()
+                .map(|v| v.value_not_from_input_sized_to_program())
+                .collect(),
+        })
     }
 }

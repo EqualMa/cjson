@@ -3,61 +3,70 @@ use typed_quote::{IntoTokens, quote};
 use crate::{
     program::ProgramContext,
     types::{
-        DynTokens, RefInnerType, Type, TypeNonGeneric, TypeNonGenericIntoType, TypeNonGenericSized,
-        TypeSized, WrapInnerType as _,
+        DynTokens, RefInnerType, Type, TypeInProgram, TypeNonGeneric, TypeNonGenericIntoType,
+        TypeNonGenericSized, TypeSized, WrapInnerType as _,
     },
     utils::impl_many,
     values::{
-        Value, ValueNotFromInput, ValueNotFromInputSized, ValueOfArc, ValueOfBox, ValueOfRc,
-        ValueOfRef, ValueSized, ValueTopLevelMaybeFromInput,
+        Value, ValueInProgram, ValueInProgramSized, ValueNotFromInput, ValueNotFromInputSized,
+        ValueOfArc, ValueOfBox, ValueOfRc, ValueOfRef, ValueSized, ValueTopLevelMaybeFromInput,
         impl_pointer_value_not_from_input_to_into_tokens, impl_pointer_value_to_program,
     },
 };
 
 use super::{TypeOfArc, TypeOfBox, TypeOfRc, TypeOfRef};
 
+pub(crate) struct RefValueToProgram<T>(T);
+pub(crate) struct BoxValueToProgram<T>(T);
+pub(crate) struct RcValueToProgram<T>(T);
+pub(crate) struct ArcValueToProgram<T>(T);
+
 impl_many!({
     {
         {
+            use RefValueToProgram as POINTER_VALUE_TO_PROGRAM;
             use TypeOfRef as POINTER_TYPE;
             use ValueOfRef as POINTER_VALUE;
             const WRAP_INNER_TYPE: RefInnerType = RefInnerType;
         }
         {
+            use BoxValueToProgram as POINTER_VALUE_TO_PROGRAM;
             use TypeOfBox as POINTER_TYPE;
             use ValueOfBox as POINTER_VALUE;
-            const WRAP_INNER_TYPE: DynTokens = &quote!(Box);
 
-            fn pointer_value_to_program<'a, V: Value>(
-                val: &'a V,
-                ctx: &mut ProgramContext,
-            ) -> impl use<'a, V> + IntoTokens {
-                val.box_value_to_program(ctx)
-            }
+            const WRAP_INNER_TYPE: DynTokens = &quote!(Box);
         }
         {
+            use RcValueToProgram as POINTER_VALUE_TO_PROGRAM;
             use TypeOfRc as POINTER_TYPE;
             use ValueOfRc as POINTER_VALUE;
-            const WRAP_INNER_TYPE: DynTokens = &quote!(::std::rc::Rc);
 
-            fn pointer_value_to_program<'a, V: Value>(
-                val: &'a V,
-                ctx: &mut ProgramContext,
-            ) -> impl use<'a, V> + IntoTokens {
-                val.rc_value_to_program(ctx)
-            }
+            const WRAP_INNER_TYPE: DynTokens = &quote!(::std::rc::Rc);
         }
         {
+            use ArcValueToProgram as POINTER_VALUE_TO_PROGRAM;
             use TypeOfArc as POINTER_TYPE;
             use ValueOfArc as POINTER_VALUE;
-            const WRAP_INNER_TYPE: DynTokens = &quote!(::std::sync::Arc);
 
-            fn pointer_value_to_program<'a, V: Value>(
-                val: &'a V,
-                ctx: &mut ProgramContext,
-            ) -> impl use<'a, V> + IntoTokens {
-                val.arc_value_to_program(ctx)
-            }
+            const WRAP_INNER_TYPE: DynTokens = &quote!(::std::sync::Arc);
+        }
+    }
+
+    pub(crate) struct PointerTypeToProgram<T>(T);
+
+    impl<T: TypeInProgram> TypeInProgram for PointerTypeToProgram<T> {
+        type TypeNonGeneric = POINTER_TYPE<T::TypeNonGeneric>;
+        fn to_ty(&self) -> impl IntoTokens {
+            let ty_inner = self.0.to_ty();
+            WRAP_INNER_TYPE.wrap_inner_type(ty_inner)
+        }
+        fn generate_sample_inputs<'a, 'g>(
+            &'a self,
+            g: crate::program::GeneratingSampleInputs<'g>,
+        ) -> mutatis::Result<super::GeneratedGenericType<'a, 'g, Self::TypeNonGeneric>> {
+            self.0
+                .generate_sample_inputs(g)
+                .map(|v| v.cast_with(::ref_cast::RefCast::ref_cast, POINTER_TYPE))
         }
     }
 
@@ -66,15 +75,11 @@ impl_many!({
             ValueTopLevelMaybeFromInput<POINTER_VALUE<T::ValueMaybeFromInput>>;
 
         type NonGeneric = POINTER_TYPE<T::NonGeneric>;
-        fn type_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, T> + IntoTokens {
-            let ty_inner = self.0.type_to_program(ctx);
-            WRAP_INNER_TYPE.wrap_inner_type(ty_inner)
-        }
-        fn get_concrete_type_in<'a>(
-            &'a self,
-            cts: &'a crate::program::ConcreteTypes,
-        ) -> std::borrow::Cow<'a, Self::NonGeneric> {
-            std::borrow::Cow::Owned(POINTER_TYPE(self.0.get_concrete_type_in(cts).into_owned()))
+        fn type_to_program(
+            &self,
+            ctx: ProgramContext<'_, '_>,
+        ) -> impl use<'_, T> + TypeInProgram<TypeNonGeneric = Self::NonGeneric> {
+            PointerTypeToProgram(self.0.type_to_program(ctx))
         }
         impl_type_for_sized! {}
     }
@@ -94,9 +99,8 @@ impl_many!({
 
     impl<T: TypeNonGeneric> TypeNonGeneric for POINTER_TYPE<T> {
         type ValueNotFromInput = POINTER_VALUE<T::ValueNotFromInput>;
-        fn type_non_generic_to_into_tokens(&self) -> impl IntoTokens {
-            let ty_inner = self.0.type_non_generic_to_into_tokens();
-            WRAP_INNER_TYPE.wrap_inner_type(ty_inner)
+        fn type_non_generic_to_program(&self) -> impl TypeInProgram<TypeNonGeneric = Self> {
+            PointerTypeToProgram(self.0.type_non_generic_to_program())
         }
         type TopLevelInputTypeNonGeneric = Self::TopLevelInputType;
     }
@@ -117,11 +121,48 @@ impl_many!({
         ) -> arbitrary::Result<Self> {
             V::arbitrary_value_of_type(&ty.0, u).map(POINTER_VALUE)
         }
-        fn value_to_serde(&self, ctx: &mut ProgramContext) -> impl use<'_, V> + IntoTokens {
-            self.0.value_to_serde(ctx)
+
+        fn generate_value_of_type(
+            ty: &Self::Type,
+            cx: &mut mutatis::Context,
+        ) -> mutatis::Result<Self> {
+            V::generate_value_of_type(&ty.0, cx).map(POINTER_VALUE)
         }
 
         impl_pointer_value_to_program! {'_, V}
+    }
+
+    impl<V: ValueInProgram> ValueInProgram for POINTER_VALUE_TO_PROGRAM<V> {
+        fn ty(&self) -> impl IntoTokens {
+            let ty_inner = self.0.ty();
+            WRAP_INNER_TYPE.wrap_inner_type(ty_inner)
+        }
+        crate::values::impl_to_expr_of_pointer! {}
+
+        fn to_serde_expr(&self) -> impl IntoTokens {
+            self.0.to_serde_expr()
+        }
+
+        fn to_serde_json_value_expr(&self) -> impl IntoTokens {
+            self.0.to_serde_json_value_expr()
+        }
+
+        fn generate_sample_inputs(
+            &self,
+            g: crate::program::GeneratingSampleInputs<'_>,
+        ) -> mutatis::Result<()> {
+            self.0.generate_sample_inputs(g)
+        }
+    }
+
+    impl<V: Value> ValueSized for POINTER_VALUE<V> {
+        type TypeSized = Self::Type;
+        fn value_sized_to_program(
+            &self,
+            ctx: ProgramContext<'_, '_>,
+        ) -> impl use<'_, V> + ValueInProgramSized {
+            POINTER_VALUE_TO_PROGRAM(self.0.value_to_program(ctx))
+        }
     }
 
     impl<V: ValueNotFromInput> ValueNotFromInput for POINTER_VALUE<V> {
@@ -132,60 +173,35 @@ impl_many!({
 
         impl_pointer_value_not_from_input_to_into_tokens! {}
     }
+
+    impl<V: ValueNotFromInput> ValueNotFromInputSized for POINTER_VALUE<V> {
+        type TypeNonGenericSized = Self::TypeNonGeneric;
+        fn value_not_from_input_sized_to_program(&self) -> impl ValueInProgramSized {
+            POINTER_VALUE_TO_PROGRAM(self.0.value_not_from_input_to_program())
+        }
+    }
 });
 
-impl<V: Value> ValueSized for ValueOfRef<V> {
-    type TypeSized = Self::Type;
-    fn value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, V> + IntoTokens {
-        self.0.ref_value_to_program(ctx)
+impl<V: ValueInProgram> ValueInProgramSized for RefValueToProgram<V> {
+    fn to_expr(&self) -> impl IntoTokens {
+        self.0.to_expr_of_ref()
     }
 }
 
-impl<V: Value> ValueSized for ValueOfBox<V> {
-    type TypeSized = Self::Type;
-    fn value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, V> + IntoTokens {
-        self.0.box_value_to_program(ctx)
+impl<V: ValueInProgram> ValueInProgramSized for BoxValueToProgram<V> {
+    fn to_expr(&self) -> impl IntoTokens {
+        self.0.to_expr_of_box()
     }
 }
 
-impl<V: Value> ValueSized for ValueOfRc<V> {
-    type TypeSized = Self::Type;
-    fn value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, V> + IntoTokens {
-        self.0.rc_value_to_program(ctx)
+impl<V: ValueInProgram> ValueInProgramSized for RcValueToProgram<V> {
+    fn to_expr(&self) -> impl IntoTokens {
+        self.0.to_expr_of_rc()
     }
 }
 
-impl<V: Value> ValueSized for ValueOfArc<V> {
-    type TypeSized = Self::Type;
-    fn value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, V> + IntoTokens {
-        self.0.arc_value_to_program(ctx)
-    }
-}
-
-impl<V: ValueNotFromInput> ValueNotFromInputSized for ValueOfRef<V> {
-    type TypeNonGenericSized = Self::TypeNonGeneric;
-    fn value_not_from_input_to_into_tokens(&self) -> impl IntoTokens {
-        self.0.ref_value_not_from_input_to_into_tokens()
-    }
-}
-
-impl<V: ValueNotFromInput> ValueNotFromInputSized for ValueOfBox<V> {
-    type TypeNonGenericSized = Self::TypeNonGeneric;
-    fn value_not_from_input_to_into_tokens(&self) -> impl IntoTokens {
-        self.0.box_value_not_from_input_to_into_tokens()
-    }
-}
-
-impl<V: ValueNotFromInput> ValueNotFromInputSized for ValueOfRc<V> {
-    type TypeNonGenericSized = Self::TypeNonGeneric;
-    fn value_not_from_input_to_into_tokens(&self) -> impl IntoTokens {
-        self.0.rc_value_not_from_input_to_into_tokens()
-    }
-}
-
-impl<V: ValueNotFromInput> ValueNotFromInputSized for ValueOfArc<V> {
-    type TypeNonGenericSized = Self::TypeNonGeneric;
-    fn value_not_from_input_to_into_tokens(&self) -> impl IntoTokens {
-        self.0.arc_value_not_from_input_to_into_tokens()
+impl<V: ValueInProgram> ValueInProgramSized for ArcValueToProgram<V> {
+    fn to_expr(&self) -> impl IntoTokens {
+        self.0.to_expr_of_arc()
     }
 }

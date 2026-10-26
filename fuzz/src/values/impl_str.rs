@@ -1,24 +1,70 @@
 use arbitrary::Arbitrary;
+use mutatis::Generate;
 use proc_macro2::Literal;
-use typed_quote::{IntoTokens, quote};
+use typed_quote::{IntoTokens, ToTokens, quote};
 
 use crate::{
+    program::ProgramContext,
     types::{
-        Type, TypeNonGeneric, TypeNonGenericIntoTypeWithInto, TypeNonGenericSized, TypeOfStr,
-        TypeOfString, TypeSized,
+        Type, TypeNonGeneric, TypeNonGenericIntoTypeWithInto, TypeNonGenericSized,
+        TypeNonGenericToProgram, TypeOfStr, TypeOfString, TypeSized,
     },
-    values::{Value, ValueNotFromInput, ValueNotFromInputSized, ValueSized},
+    values::{
+        Value, ValueInProgram, ValueInProgramSized, ValueNotFromInput, ValueNotFromInputSized,
+        ValueSized,
+    },
 };
 
 use super::ValueOfStr;
 
-// impl std::ops::Deref for ValueOfStr {
-//     type Target = String;
+impl TypeOfStr {
+    fn to_ts(&self) -> impl IntoTokens + ToTokens {
+        quote!(str)
+    }
+}
 
-//     fn deref(&self) -> &Self::Target {
-//         &self.0
-//     }
-// }
+impl TypeOfString {
+    fn to_ts(&self) -> impl IntoTokens + ToTokens {
+        quote!(String)
+    }
+}
+
+pub(crate) struct ValueOfStrToProgram<'a>(&'a str);
+
+impl<'a> ValueInProgram for ValueOfStrToProgram<'a> {
+    fn ty(&self) -> impl IntoTokens {
+        TypeOfStr.to_ts()
+    }
+    fn to_expr_of_ref(&self) -> impl IntoTokens {
+        Literal::string(self.0)
+    }
+
+    fn to_expr_of_box(&self) -> impl IntoTokens {
+        let ref_this = self.to_expr_of_ref();
+        quote!(::std::rc::Rc::<str>::from(#ref_this))
+    }
+
+    fn to_expr_of_rc(&self) -> impl IntoTokens {
+        let ref_this = self.to_expr_of_ref();
+        quote!(::std::rc::Rc::<str>::from(#ref_this))
+    }
+
+    fn to_expr_of_arc(&self) -> impl IntoTokens {
+        let ref_this = self.to_expr_of_ref();
+        quote!(::std::sync::Arc::<str>::from(#ref_this))
+    }
+
+    fn to_serde_expr(&self) -> impl IntoTokens {
+        self.to_expr_of_ref()
+    }
+
+    fn generate_sample_inputs(
+        &self,
+        _: crate::program::GeneratingSampleInputs<'_>,
+    ) -> mutatis::Result<()> {
+        Ok(())
+    }
+}
 
 impl Value for ValueOfStr {
     type Type = TypeOfStr;
@@ -34,36 +80,12 @@ impl Value for ValueOfStr {
         u.arbitrary()
     }
 
-    fn value_to_serde(&self, _: &mut crate::program::ProgramContext) -> impl use<'_> + IntoTokens {
-        self.ref_value_not_from_input_to_into_tokens()
+    fn generate_value_of_type(ty: &Self::Type, cx: &mut mutatis::Context) -> mutatis::Result<Self> {
+        Self::DefaultMutate::default().generate(cx)
     }
 
-    fn ref_value_to_program(
-        &self,
-        _: &mut crate::program::ProgramContext,
-    ) -> impl use<'_> + IntoTokens {
-        self.ref_value_not_from_input_to_into_tokens()
-    }
-
-    fn box_value_to_program(
-        &self,
-        _: &mut crate::program::ProgramContext,
-    ) -> impl use<'_> + IntoTokens {
-        self.box_value_not_from_input_to_into_tokens()
-    }
-
-    fn rc_value_to_program(
-        &self,
-        _: &mut crate::program::ProgramContext,
-    ) -> impl use<'_> + IntoTokens {
-        self.rc_value_not_from_input_to_into_tokens()
-    }
-
-    fn arc_value_to_program(
-        &self,
-        _: &mut crate::program::ProgramContext,
-    ) -> impl use<'_> + IntoTokens {
-        self.arc_value_not_from_input_to_into_tokens()
+    fn value_to_program(&self, _: ProgramContext<'_, '_>) -> impl use<'_> + ValueInProgram {
+        self.value_not_from_input_to_program()
     }
 }
 
@@ -74,23 +96,8 @@ impl ValueNotFromInput for ValueOfStr {
         false
     }
 
-    fn ref_value_not_from_input_to_into_tokens(&self) -> impl IntoTokens {
-        Literal::string(&self.0)
-    }
-
-    fn box_value_not_from_input_to_into_tokens(&self) -> impl IntoTokens {
-        let ref_this = self.ref_value_not_from_input_to_into_tokens();
-        quote!(::std::rc::Rc::<str>::from(#ref_this))
-    }
-
-    fn rc_value_not_from_input_to_into_tokens(&self) -> impl IntoTokens {
-        let ref_this = self.ref_value_not_from_input_to_into_tokens();
-        quote!(::std::rc::Rc::<str>::from(#ref_this))
-    }
-
-    fn arc_value_not_from_input_to_into_tokens(&self) -> impl IntoTokens {
-        let ref_this = self.ref_value_not_from_input_to_into_tokens();
-        quote!(::std::sync::Arc::<str>::from(#ref_this))
+    fn value_not_from_input_to_program(&self) -> impl ValueInProgram {
+        ValueOfStrToProgram(&self.0)
     }
 }
 
@@ -113,10 +120,40 @@ impl TypeNonGenericIntoTypeWithInto for TypeOfStr {}
 
 impl TypeNonGeneric for TypeOfStr {
     type ValueNotFromInput = ValueOfStr;
-    fn type_non_generic_to_into_tokens(&self) -> impl IntoTokens {
-        quote!(str)
+    fn type_non_generic_to_program(
+        &self,
+    ) -> impl crate::types::TypeInProgram<TypeNonGeneric = Self> {
+        TypeNonGenericToProgram(self, Self::to_ts)
     }
     type TopLevelInputTypeNonGeneric = Self::TopLevelInputType;
+}
+
+pub(crate) struct StringToProgram<'a>(&'a str);
+
+impl ValueInProgram for StringToProgram<'_> {
+    fn ty(&self) -> impl IntoTokens {
+        TypeOfString.to_ts()
+    }
+
+    impl_to_expr_of_pointer! {}
+
+    fn to_serde_expr(&self) -> impl IntoTokens {
+        Literal::string(self.0)
+    }
+
+    fn generate_sample_inputs(
+        &self,
+        _: crate::program::GeneratingSampleInputs<'_>,
+    ) -> mutatis::Result<()> {
+        Ok(())
+    }
+}
+
+impl ValueInProgramSized for StringToProgram<'_> {
+    fn to_expr(&self) -> impl IntoTokens {
+        let s = Literal::string(self.0);
+        quote!( String::from(#s) )
+    }
 }
 
 impl Value for String {
@@ -133,8 +170,11 @@ impl Value for String {
         Self::arbitrary(u)
     }
 
-    fn value_to_serde(&self, _: &mut crate::program::ProgramContext) -> impl use<'_> + IntoTokens {
-        Literal::string(self)
+    fn generate_value_of_type(
+        TypeOfString {}: &Self::Type,
+        cx: &mut mutatis::Context,
+    ) -> mutatis::Result<Self> {
+        Self::DefaultMutate::default().generate(cx)
     }
 
     impl_pointer_value_to_program! {'_}
@@ -142,11 +182,11 @@ impl Value for String {
 
 impl ValueSized for String {
     type TypeSized = TypeOfString;
-    fn value_to_program(
+    fn value_sized_to_program(
         &self,
-        _: &mut crate::program::ProgramContext,
-    ) -> impl use<'_> + IntoTokens {
-        self.value_not_from_input_to_into_tokens()
+        _: ProgramContext<'_, '_>,
+    ) -> impl use<'_> + ValueInProgramSized {
+        self.value_not_from_input_sized_to_program()
     }
 }
 
@@ -161,16 +201,17 @@ impl ValueNotFromInput for String {
 
 impl ValueNotFromInputSized for String {
     type TypeNonGenericSized = TypeOfString;
-    fn value_not_from_input_to_into_tokens(&self) -> impl IntoTokens {
-        let s = Literal::string(self);
-        quote!(String::from(#s))
+    fn value_not_from_input_sized_to_program(&self) -> impl ValueInProgramSized {
+        StringToProgram(self)
     }
 }
 
 impl TypeNonGeneric for TypeOfString {
     type ValueNotFromInput = String;
-    fn type_non_generic_to_into_tokens(&self) -> impl IntoTokens {
-        quote!(String)
+    fn type_non_generic_to_program(
+        &self,
+    ) -> impl crate::types::TypeInProgram<TypeNonGeneric = Self> {
+        TypeNonGenericToProgram(self, Self::to_ts)
     }
     type TopLevelInputTypeNonGeneric = Self::TopLevelInputType;
 }

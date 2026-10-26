@@ -1,19 +1,16 @@
-use std::{assert_matches, cell::RefCell, marker::PhantomData, rc::Rc};
+use std::marker::PhantomData;
 
 use arbitrary::Arbitrary;
 use typed_quote::{IntoTokens, quote};
 
 use crate::{
-    program::{ConcreteTypes, DefinedGenericType, ProgramContext},
+    program::{DefinedGenericType, GeneratingSampleInputs, ProgramContext},
     traits::{Trait, TraitSized},
-    types::{Type, TypeNonGeneric, TypeNonGenericSized},
-    values::{Value, ValueNotFromInput},
+    types::{GeneratedGenericType, Type, TypeInProgram, TypeNonGeneric, TypeNonGenericSized},
 };
 
-mod mutate;
-
 pub(crate) trait DefineBounds: 'static {
-    fn define_bounds(ctx: &mut ProgramContext) -> impl use<Self> + IntoTokens;
+    fn define_bounds(ctx: ProgramContext<'_, '_>) -> impl use<Self> + IntoTokens;
 
     type ConcreteTypes: TypeNonGeneric;
 
@@ -27,7 +24,7 @@ pub(crate) trait DefineSizedBounds:
 }
 
 impl<T: Trait> DefineBounds for T {
-    fn define_bounds(_: &mut ProgramContext) -> impl use<T> + IntoTokens {
+    fn define_bounds(_: ProgramContext<'_, '_>) -> impl use<T> + IntoTokens {
         T::trait_bounds()
     }
     type ConcreteTypes = <T::Types as Type>::NonGeneric;
@@ -38,17 +35,16 @@ impl<T: TraitSized> DefineSizedBounds for T {
     type ConcreteTypesSized = Self::ConcreteTypes;
 }
 
-#[derive(Debug)]
+#[derive(Debug, ::mutatis::Mutate)]
 pub(crate) struct GenericType<B: DefineBounds> {
+    #[mutatis(ignore)]
     bounds: PhantomData<B>,
-    inner: Rc<RefCell<GenericTypeInner>>,
 }
 
 impl<B: DefineBounds> Clone for GenericType<B> {
     fn clone(&self) -> Self {
         Self {
             bounds: self.bounds,
-            inner: self.inner.clone(),
         }
     }
 }
@@ -57,7 +53,7 @@ impl<'a, B: DefineBounds> Arbitrary<'a> for GenericType<B> {
     fn arbitrary(_: &mut arbitrary::Unstructured<'a>) -> arbitrary::Result<Self> {
         Ok(Self::new())
     }
-    fn size_hint(depth: usize) -> (usize, Option<usize>) {
+    fn size_hint(_depth: usize) -> (usize, Option<usize>) {
         (0, Some(0))
     }
 }
@@ -69,45 +65,34 @@ enum GenericTypeInner {
     Defined(DefinedGenericType),
 }
 
+pub(crate) struct GenericTypeToProgram<B: DefineBounds>(DefinedGenericType, PhantomData<B>);
+
+impl<B: DefineBounds> TypeInProgram for GenericTypeToProgram<B> {
+    fn to_ty(&self) -> impl IntoTokens {
+        self.0.name()
+    }
+    type TypeNonGeneric = B::ConcreteTypes;
+    fn generate_sample_inputs<'a, 'g>(
+        &'a self,
+        mut g: GeneratingSampleInputs<'g>,
+    ) -> mutatis::Result<GeneratedGenericType<'a, 'g, Self::TypeNonGeneric>> {
+        let ty = g.generate::<Self::TypeNonGeneric>()?;
+        let ty = g.generate_sample_generic_type(self.0.index(), ty);
+        let ty = GeneratedGenericType::BorrowedFromContext(ty);
+        Ok(ty)
+    }
+}
+
 impl<B: DefineBounds> GenericType<B> {
     fn new() -> Self {
         Self {
             bounds: PhantomData,
-            inner: Default::default(),
         }
     }
 
-    pub(crate) fn to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, B> + IntoTokens {
-        {
-            let inner = &*self.inner.borrow();
-            match inner {
-                GenericTypeInner::NotDefined => {}
-                GenericTypeInner::Defined(defined) => return defined.name().clone(),
-            }
-        }
-
+    pub(crate) fn to_program(&self, mut ctx: ProgramContext<'_, '_>) -> GenericTypeToProgram<B> {
         let defined = ctx.define_generic_type::<B>();
-        let inner = &mut *self.inner.borrow_mut();
-        assert_matches!(inner, GenericTypeInner::NotDefined);
-        let name = defined.name().clone();
-        *inner = GenericTypeInner::Defined(defined);
-        name
-    }
-
-    pub(crate) fn get_concrete_type_in<'a>(
-        &'a self,
-        cts: &'a ConcreteTypes,
-    ) -> &'a <B::ConcreteTypes as Type>::NonGeneric {
-        let ty_index = {
-            let inner = self.inner.borrow();
-            let ty = match &*inner {
-                GenericTypeInner::NotDefined => panic!("generic type not defined yet"),
-                GenericTypeInner::Defined(ty) => ty,
-            };
-            ty.index()
-        };
-
-        cts.get_concrete_type(ty_index)
+        GenericTypeToProgram(defined, PhantomData)
     }
 
     pub(crate) fn to_input_types(&self) -> InputTypesOfGeneric<B> {
@@ -125,7 +110,7 @@ impl<B: DefineSizedBounds> GenericType<B> {
     }
 }
 
-#[derive(Debug, Arbitrary)]
+#[derive(Debug, Arbitrary, ::mutatis::Mutate)]
 #[arbitrary(bound = "B: DefineBounds")]
 pub(crate) struct InputTypesOfGeneric<B: DefineBounds>(GenericType<B>);
 
@@ -135,22 +120,35 @@ impl<B: DefineBounds> Clone for InputTypesOfGeneric<B> {
     }
 }
 
+pub(crate) struct InputTypesOfGenericToProgram<B: DefineBounds>(GenericTypeToProgram<B>);
+
+impl<B: DefineBounds> TypeInProgram for InputTypesOfGenericToProgram<B> {
+    fn to_ty(&self) -> impl IntoTokens {
+        let t = self.0.to_ty();
+        quote!( <#t as ::cjson_fuzz_tests::TypeFromInput>::InputType )
+    }
+    type TypeNonGeneric = <B::ConcreteTypes as TypeNonGeneric>::TopLevelInputTypeNonGeneric;
+    fn generate_sample_inputs<'a, 'g>(
+        &'a self,
+        mut g: GeneratingSampleInputs<'g>,
+    ) -> mutatis::Result<GeneratedGenericType<'a, 'g, Self::TypeNonGeneric>> {
+        let ty = g.generate::<Self::TypeNonGeneric>()?;
+        let ty = g.generate_sample_generic_type(self.0.0.index(), ty);
+        let ty = GeneratedGenericType::BorrowedFromContext(ty);
+        Ok(ty)
+    }
+}
+
 impl<B: DefineBounds> InputTypesOfGeneric<B> {
     pub(crate) fn ty_non_input(&self) -> &GenericType<B> {
         &self.0
     }
-    pub(crate) fn to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, B> + IntoTokens {
-        let tp = self.0.to_program(ctx);
-
-        quote!( <#tp as ::cjson_fuzz_tests::TypeFromInput>::InputType )
-    }
-
-    pub(crate) fn get_concrete_type_in<'a>(
-        &'a self,
-        cts: &'a ConcreteTypes,
-    ) -> <B::ConcreteTypes as TypeNonGeneric>::TopLevelInputTypeNonGeneric {
-        let tp = self.0.get_concrete_type_in(cts);
-        tp.type_into_top_level_input()
+    pub(crate) fn to_program(
+        &self,
+        ctx: ProgramContext<'_, '_>,
+    ) -> InputTypesOfGenericToProgram<B> {
+        let t = self.0.to_program(ctx);
+        InputTypesOfGenericToProgram(t)
     }
 
     pub(crate) fn to_non_input_generic_type(&self) -> GenericType<B> {

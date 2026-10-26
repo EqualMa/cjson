@@ -3,8 +3,9 @@ use typed_quote::{IntoTokens, quote};
 use crate::{
     utils::impl_many,
     values::{
-        Value, ValueNotFromInput, ValueNotFromInputSized, ValueSized,
-        impl_pointer_value_not_from_input_to_into_tokens, impl_pointer_value_to_program,
+        Value, ValueInProgram, ValueInProgramSized, ValueNotFromInput, ValueNotFromInputSized,
+        ValueSized, impl_pointer_value_not_from_input_to_into_tokens,
+        impl_pointer_value_to_program,
     },
 };
 
@@ -28,6 +29,37 @@ impl_many!({
         pub(crate) const WRAP_INNER_TYPE: DynTokens = WRAP_INNER_TYPE;
     }
 
+    pub(crate) struct WrapValueToProgram<T>(T);
+
+    impl<T: ValueInProgramSized> ValueInProgram for WrapValueToProgram<T> {
+        fn ty(&self) -> impl IntoTokens {
+            use super::WrapInnerType as _;
+            let ty_inner = self.0.ty();
+            WRAP_INNER_TYPE.wrap_inner_type(ty_inner)
+        }
+
+        crate::values::impl_to_expr_of_pointer! {}
+
+        fn to_serde_expr(&self) -> impl IntoTokens {
+            let inner = self.0.to_serde_expr();
+            quote!( #WRAP_INNER_TYPE(#WRAP_SERDE(#inner)) )
+        }
+
+        fn generate_sample_inputs(
+            &self,
+            g: crate::program::GeneratingSampleInputs<'_>,
+        ) -> mutatis::Result<()> {
+            self.0.generate_sample_inputs(g)
+        }
+    }
+
+    impl<T: ValueInProgramSized> ValueInProgramSized for WrapValueToProgram<T> {
+        fn to_expr(&self) -> impl IntoTokens {
+            let inner = self.0.to_expr();
+            quote!( #WRAP_INNER_TYPE(#inner) )
+        }
+    }
+
     // currently Sized is required
     impl<T: ValueSized> Value for OF_ITER<T> {
         type Type = OF_ITER<T::Type>;
@@ -44,12 +76,12 @@ impl_many!({
             Ok(Self(inner))
         }
 
-        fn value_to_serde(
-            &self,
-            ctx: &mut crate::program::ProgramContext,
-        ) -> impl use<'_, T> + IntoTokens {
-            let inner = self.0.value_to_serde(ctx);
-            quote!( #WRAP_INNER_TYPE(#WRAP_SERDE(#inner)) )
+        fn generate_value_of_type(
+            OF_ITER(ty_inner): &Self::Type,
+            cx: &mut mutatis::Context,
+        ) -> mutatis::Result<Self> {
+            let inner = T::generate_value_of_type(ty_inner, cx)?;
+            Ok(Self(inner))
         }
 
         impl_pointer_value_to_program! {'_, T}
@@ -57,12 +89,11 @@ impl_many!({
 
     impl<T: ValueSized> ValueSized for OF_ITER<T> {
         type TypeSized = Self::Type;
-        fn value_to_program(
+        fn value_sized_to_program(
             &self,
-            ctx: &mut crate::program::ProgramContext,
-        ) -> impl use<'_, T> + IntoTokens {
-            let inner = self.0.value_to_program(ctx);
-            quote!( #WRAP_INNER_TYPE(#inner) )
+            ctx: crate::program::ProgramContext<'_, '_>,
+        ) -> impl use<'_, T> + ValueInProgramSized {
+            WrapValueToProgram(self.0.value_sized_to_program(ctx))
         }
     }
 
@@ -77,9 +108,8 @@ impl_many!({
 
     impl<T: ValueNotFromInputSized> ValueNotFromInputSized for OF_ITER<T> {
         type TypeNonGenericSized = Self::TypeNonGeneric;
-        fn value_not_from_input_to_into_tokens(&self) -> impl IntoTokens {
-            let inner = self.0.value_not_from_input_to_into_tokens();
-            quote!( #WRAP_INNER_TYPE(#inner) )
+        fn value_not_from_input_sized_to_program(&self) -> impl ValueInProgramSized {
+            WrapValueToProgram(self.0.value_not_from_input_sized_to_program())
         }
     }
 });

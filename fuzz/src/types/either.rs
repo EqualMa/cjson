@@ -1,12 +1,18 @@
+use std::marker::PhantomData;
+
 use typed_quote::{IntoTokens, ToTokens, quote};
 
 use crate::{
-    program::{ConcreteTypes, ProgramContext},
-    types::{Type, TypeNonGeneric, TypeNonGenericIntoType, TypeNonGenericSized, TypeSized},
+    program::ProgramContext,
+    types::{
+        GeneratedGenericType, Type, TypeInProgram, TypeNonGeneric, TypeNonGenericIntoType,
+        TypeNonGenericSized, TypeSized,
+    },
     utils::impl_many,
     values::{
-        Value, ValueNotFromInput, ValueNotFromInputSized, ValueSized,
-        impl_pointer_value_not_from_input_to_into_tokens, impl_pointer_value_to_program,
+        Value, ValueInProgram, ValueInProgramSized, ValueNotFromInput, ValueNotFromInputSized,
+        ValueSized, impl_pointer_value_not_from_input_to_into_tokens,
+        impl_pointer_value_to_program,
     },
 };
 
@@ -28,23 +34,51 @@ impl_many!({
         }
     }
 
+    pub(crate) struct EitherTypeToProgram<T, TNG> {
+        a: T,
+        b: T,
+        _type_non_generic: PhantomData<TNG>,
+    }
+
+    impl<T: TypeInProgram<TypeNonGeneric = TNG>, TNG: TypeNonGenericSized> TypeInProgram
+        for EitherTypeToProgram<T, TNG>
+    {
+        fn to_ty(&self) -> impl IntoTokens {
+            let Self {
+                a,
+                b,
+                _type_non_generic: _,
+            } = self;
+            let ty_a = a.to_ty();
+            let ty_b = b.to_ty();
+            quote!(#PATH_EITHER<#ty_a, #ty_b>)
+        }
+
+        type TypeNonGeneric = EITHER<TNG>;
+
+        fn generate_sample_inputs<'a, 'g>(
+            &'a self,
+            mut g: crate::program::GeneratingSampleInputs<'g>,
+        ) -> mutatis::Result<GeneratedGenericType<'a, 'g, Self::TypeNonGeneric>> {
+            let ty_a = self.a.generate_sample_inputs(g.as_mut())?.into_owned();
+            let ty_b = self.b.generate_sample_inputs(g.as_mut())?.into_owned();
+
+            Ok(GeneratedGenericType::Owned(EITHER { ty_a, ty_b }))
+        }
+    }
+
     impl<T: TypeSized> Type for EITHER<T> {
         type NonGeneric = EITHER<T::NonGeneric>;
         type ValueMaybeFromInput = VALUE_EITHER<T::ValueMaybeFromInput>;
-        fn type_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, T> + IntoTokens {
-            let Self { ty_a, ty_b } = self;
-            let ty_a = ty_a.type_to_program(ctx);
-            let ty_b = ty_b.type_to_program(ctx);
-            quote!(#PATH_EITHER<#ty_a, #ty_b>)
-        }
-        fn get_concrete_type_in<'a>(
-            &'a self,
-            cts: &'a ConcreteTypes,
-        ) -> std::borrow::Cow<'a, Self::NonGeneric> {
-            let Self { ty_a, ty_b } = self;
-            let ty_a = ty_a.get_concrete_type_in(cts).into_owned();
-            let ty_b = ty_b.get_concrete_type_in(cts).into_owned();
-            std::borrow::Cow::Owned(EITHER { ty_a, ty_b })
+        fn type_to_program(
+            &self,
+            mut ctx: ProgramContext<'_, '_>,
+        ) -> impl use<'_, T> + TypeInProgram<TypeNonGeneric = Self::NonGeneric> {
+            EitherTypeToProgram::<_, T::NonGenericSized> {
+                a: self.ty_a.type_to_program(ctx.as_mut()),
+                b: self.ty_b.type_to_program(ctx.as_mut()),
+                _type_non_generic: PhantomData,
+            }
         }
         impl_type_for_sized! {}
     }
@@ -56,11 +90,12 @@ impl_many!({
 
     impl<T: TypeNonGenericSized> TypeNonGeneric for EITHER<T> {
         type ValueNotFromInput = VALUE_EITHER<T::ValueNotFromInput>;
-        fn type_non_generic_to_into_tokens(&self) -> impl IntoTokens {
-            let Self { ty_a, ty_b } = self;
-            let ty_a = ty_a.type_non_generic_to_into_tokens();
-            let ty_b = ty_b.type_non_generic_to_into_tokens();
-            quote!(#PATH_EITHER<#ty_a, #ty_b>)
+        fn type_non_generic_to_program(&self) -> impl TypeInProgram<TypeNonGeneric = Self> {
+            EitherTypeToProgram {
+                a: self.ty_a.type_non_generic_to_program(),
+                b: self.ty_b.type_non_generic_to_program(),
+                _type_non_generic: PhantomData,
+            }
         }
         type TopLevelInputTypeNonGeneric = Self::TopLevelInputType;
     }
@@ -76,6 +111,78 @@ impl_many!({
                 ty_a: ty_a.type_non_generic_into_type(),
                 ty_b: ty_b.type_non_generic_into_type(),
             }
+        }
+    }
+
+    pub(crate) struct EitherValueToProgram<T, V> {
+        pub(crate) ty_other: T,
+        pub(crate) val: V,
+        pub(crate) is_a: bool,
+    }
+
+    impl<T: TypeInProgram, V: ValueInProgramSized> ValueInProgram for EitherValueToProgram<T, V> {
+        fn ty(&self) -> impl IntoTokens {
+            let Self {
+                ty_other,
+                val,
+                is_a,
+            } = self;
+            let ty_other = ty_other.to_ty();
+            let ty_val = val.ty();
+
+            let tys = if *is_a {
+                typed_quote::Either::A(quote!( #ty_val, #ty_other ))
+            } else {
+                typed_quote::Either::B(quote!( #ty_other, #ty_val ))
+            };
+            quote!(#PATH_EITHER<#tys>)
+        }
+
+        crate::values::impl_to_expr_of_pointer! {}
+
+        fn to_serde_expr(&self) -> impl IntoTokens {
+            self.to_code(V::to_serde_expr)
+        }
+
+        fn generate_sample_inputs(
+            &self,
+            mut g: crate::program::GeneratingSampleInputs<'_>,
+        ) -> mutatis::Result<()> {
+            _ = self.ty_other.generate_sample_inputs(g.as_mut())?;
+            () = self.val.generate_sample_inputs(g)?;
+            Ok(())
+        }
+    }
+
+    impl<T: TypeInProgram, V: ValueInProgramSized> ValueInProgramSized for EitherValueToProgram<T, V> {
+        fn to_expr(&self) -> impl IntoTokens {
+            self.to_code(V::to_expr)
+        }
+    }
+
+    impl<T: TypeInProgram, V: ValueInProgramSized> EitherValueToProgram<T, V> {
+        fn to_code<'a, TS: IntoTokens, F: FnOnce(&'a V) -> TS>(
+            &'a self,
+            map_val: F,
+        ) -> impl IntoTokens {
+            let Self {
+                ty_other,
+                val,
+                is_a,
+            } = self;
+
+            let ty_other = ty_other.to_ty();
+            let generics = if *is_a {
+                typed_quote::Either::A(quote!( _, #ty_other ))
+            } else {
+                typed_quote::Either::B(quote!( #ty_other, _ ))
+            };
+
+            let variant = if *is_a { VAR_A } else { VAR_B };
+
+            let val = map_val(val);
+
+            quote!(#PATH_EITHER::#variant::<#generics>(#val))
         }
     }
 
@@ -109,8 +216,20 @@ impl_many!({
                 is_a,
             })
         }
-        fn value_to_serde(&self, ctx: &mut ProgramContext) -> impl use<'_, T> + IntoTokens {
-            self.to_code(ctx, T::value_to_serde)
+
+        fn generate_value_of_type(
+            EITHER { ty_a, ty_b }: &Self::Type,
+            cx: &mut mutatis::Context,
+        ) -> mutatis::Result<Self> {
+            let is_a = cx.rng().gen_bool();
+
+            let (ty_this, ty_other) = if is_a { (ty_a, ty_b) } else { (ty_b, ty_a) };
+
+            Ok(Self {
+                ty_other: ty_other.clone(),
+                val: T::generate_value_of_type(ty_this, cx)?,
+                is_a,
+            })
         }
 
         impl_pointer_value_to_program! {'_, T}
@@ -118,35 +237,16 @@ impl_many!({
 
     impl<T: ValueSized> ValueSized for VALUE_EITHER<T> {
         type TypeSized = Self::Type;
-        fn value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, T> + IntoTokens {
-            self.to_code(ctx, T::value_to_program)
-        }
-    }
 
-    impl<T: ValueSized> VALUE_EITHER<T> {
-        fn to_code<'a, TS: IntoTokens, F: FnOnce(&'a T, &mut ProgramContext) -> TS>(
-            &'a self,
-            ctx: &mut ProgramContext,
-            map_val: F,
-        ) -> impl use<'a, T, TS, F> + IntoTokens {
-            let Self {
-                ty_other,
-                val,
-                is_a,
-            } = self;
-
-            let ty_other = ty_other.type_to_program(ctx);
-            let generics = if *is_a {
-                typed_quote::Either::A(quote!( _, #ty_other ))
-            } else {
-                typed_quote::Either::B(quote!( #ty_other, _ ))
-            };
-
-            let variant = if *is_a { VAR_A } else { VAR_B };
-
-            let val = map_val(val, ctx);
-
-            quote!(#PATH_EITHER::#variant::<#generics>(#val))
+        fn value_sized_to_program(
+            &self,
+            mut ctx: ProgramContext<'_, '_>,
+        ) -> impl use<'_, T> + ValueInProgramSized {
+            EitherValueToProgram {
+                ty_other: self.ty_other.type_to_program(ctx.as_mut()),
+                val: self.val.value_sized_to_program(ctx.as_mut()),
+                is_a: self.is_a,
+            }
         }
     }
 
@@ -159,25 +259,12 @@ impl_many!({
     }
     impl<T: ValueNotFromInputSized> ValueNotFromInputSized for VALUE_EITHER<T> {
         type TypeNonGenericSized = Self::TypeNonGeneric;
-        fn value_not_from_input_to_into_tokens(&self) -> impl IntoTokens {
-            let Self {
-                ty_other,
-                val,
-                is_a,
-            } = self;
-
-            let ty_other = ty_other.type_non_generic_to_into_tokens();
-            let generics = if *is_a {
-                typed_quote::Either::A(quote!( _, #ty_other ))
-            } else {
-                typed_quote::Either::B(quote!( #ty_other, _ ))
-            };
-
-            let variant = if *is_a { VAR_A } else { VAR_B };
-
-            let val = val.value_not_from_input_to_into_tokens();
-
-            quote!(#PATH_EITHER::#variant::<#generics>(#val))
+        fn value_not_from_input_sized_to_program(&self) -> impl ValueInProgramSized {
+            EitherValueToProgram {
+                ty_other: self.ty_other.type_non_generic_to_program(),
+                val: self.val.value_not_from_input_sized_to_program(),
+                is_a: self.is_a,
+            }
         }
     }
 });

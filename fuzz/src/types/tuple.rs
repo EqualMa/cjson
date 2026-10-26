@@ -2,11 +2,14 @@ use arbitrary::Arbitrary;
 use typed_quote::{IntoTokens, quote, tokens::IterTokens};
 
 use crate::{
-    program::{ConcreteTypes, ProgramContext},
-    types::{Type, TypeNonGeneric, TypeNonGenericIntoType, TypeNonGenericSized, TypeSized},
+    program::ProgramContext,
+    types::{
+        Type, TypeInProgram, TypeNonGeneric, TypeNonGenericIntoType, TypeNonGenericSized, TypeSized,
+    },
     values::{
-        Value, ValueNotFromInput, ValueNotFromInputSized, ValueSized, ValueTopLevelMaybeFromInput,
-        impl_pointer_value_not_from_input_to_into_tokens, impl_pointer_value_to_program,
+        Value, ValueInProgram, ValueInProgramSized, ValueNotFromInput, ValueNotFromInputSized,
+        ValueSized, ValueTopLevelMaybeFromInput, impl_pointer_value_not_from_input_to_into_tokens,
+        impl_pointer_value_to_program,
     },
 };
 
@@ -35,27 +38,46 @@ impl<'a, T: Arbitrary<'a>> Arbitrary<'a> for CJsonTuple<T> {
     }
 }
 
+pub(crate) struct CJsonTupleTypeToProgram<T>(Vec<T>);
+
+impl<T: TypeInProgram<TypeNonGeneric: TypeNonGenericSized>> TypeInProgram
+    for CJsonTupleTypeToProgram<T>
+{
+    type TypeNonGeneric = CJsonTuple<T::TypeNonGeneric>;
+    fn to_ty(&self) -> impl IntoTokens {
+        let ts = IterTokens(self.0.iter().map(|ty| {
+            let ty = ty.to_ty();
+            quote!(#ty ,)
+        }));
+        quote!( (#ts) )
+    }
+    fn generate_sample_inputs<'a, 'g>(
+        &'a self,
+        mut g: crate::program::GeneratingSampleInputs<'g>,
+    ) -> mutatis::Result<super::GeneratedGenericType<'a, 'g, Self::TypeNonGeneric>> {
+        let ty = self
+            .0
+            .iter()
+            .map(|v| v.generate_sample_inputs(g.as_mut()).map(|v| v.into_owned()))
+            .collect::<Result<Vec<_>, _>>()?;
+
+        Ok(CJsonTuple(ty).into())
+    }
+}
+
 impl<T: TypeSized> Type for CJsonTuple<T> {
     type NonGeneric = CJsonTuple<T::NonGeneric>;
     type ValueMaybeFromInput = ValueTopLevelMaybeFromInput<CJsonTuple<T::ValueMaybeFromInput>>;
-    fn type_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, T> + IntoTokens {
-        let ts = IterTokens(self.0.iter().map(|ty| {
-            let ty = ty.type_to_program(ctx);
-            quote!(#ty ,)
-        }))
-        .into_token_stream2();
-        quote!( (#ts) )
-    }
-    fn get_concrete_type_in<'a>(
-        &'a self,
-        cts: &'a ConcreteTypes,
-    ) -> std::borrow::Cow<'a, Self::NonGeneric> {
-        std::borrow::Cow::Owned(CJsonTuple(
+    fn type_to_program(
+        &self,
+        mut ctx: ProgramContext<'_, '_>,
+    ) -> impl use<'_, T> + TypeInProgram<TypeNonGeneric = Self::NonGeneric> {
+        CJsonTupleTypeToProgram(
             self.0
                 .iter()
-                .map(|t| t.get_concrete_type_in(cts).into_owned())
+                .map(|t| t.type_to_program(ctx.as_mut()))
                 .collect(),
-        ))
+        )
     }
     impl_type_for_sized! {}
 }
@@ -66,13 +88,13 @@ impl<T: TypeSized> TypeSized for CJsonTuple<T> {
 
 impl<T: TypeNonGenericSized> TypeNonGeneric for CJsonTuple<T> {
     type ValueNotFromInput = CJsonTuple<T::ValueNotFromInput>;
-
-    fn type_non_generic_to_into_tokens(&self) -> impl IntoTokens {
-        let ts = IterTokens(self.0.iter().map(|ty| {
-            let ty = ty.type_non_generic_to_into_tokens();
-            quote!(#ty ,)
-        }));
-        quote!( (#ts) )
+    fn type_non_generic_to_program(&self) -> impl TypeInProgram<TypeNonGeneric = Self> {
+        CJsonTupleTypeToProgram(
+            self.0
+                .iter()
+                .map(|t| t.type_non_generic_to_program())
+                .collect(),
+        )
     }
     type TopLevelInputTypeNonGeneric = Self::TopLevelInputType;
 }
@@ -111,31 +133,75 @@ impl<V: ValueSized> Value for CJsonTuple<V> {
         ))
     }
 
-    fn value_to_serde(&self, ctx: &mut ProgramContext) -> impl use<'_, V> + IntoTokens {
-        self.to_code(ctx, V::value_to_serde)
+    fn generate_value_of_type(
+        CJsonTuple(ty_els): &Self::Type,
+        cx: &mut mutatis::Context,
+    ) -> mutatis::Result<Self> {
+        Ok(CJsonTuple(
+            ty_els
+                .iter()
+                .map(|ty| V::generate_value_of_type(ty, cx))
+                .collect::<mutatis::Result<Vec<V>>>()?,
+        ))
     }
 
     impl_pointer_value_to_program! {'_, V}
 }
 
-impl<V: ValueSized> ValueSized for CJsonTuple<V> {
-    type TypeSized = Self::Type;
-    fn value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, V> + IntoTokens {
-        self.to_code(ctx, V::value_to_program)
+pub(crate) struct CJsonTupleValueToProgram<T>(Vec<T>);
+
+impl<T: ValueInProgramSized> ValueInProgram for CJsonTupleValueToProgram<T> {
+    fn ty(&self) -> impl IntoTokens {
+        let ts = IterTokens(self.0.iter().map(|val| {
+            let ty = val.ty();
+            quote!(#ty ,)
+        }));
+        quote!( (#ts) )
+    }
+
+    crate::values::impl_to_expr_of_pointer! {}
+
+    fn to_serde_expr(&self) -> impl IntoTokens {
+        let ts = IterTokens(self.0.iter().map(|v| {
+            let v = v.to_serde_expr();
+            quote!(#v ,)
+        }));
+        quote!( (#ts) )
+    }
+
+    fn generate_sample_inputs(
+        &self,
+        mut g: crate::program::GeneratingSampleInputs<'_>,
+    ) -> mutatis::Result<()> {
+        self.0
+            .iter()
+            .map(|v| v.generate_sample_inputs(g.as_mut()))
+            .collect::<Result<_, _>>()
     }
 }
-impl<V: Value> CJsonTuple<V> {
-    fn to_code<'a, TS: IntoTokens, F: FnMut(&'a V, &mut ProgramContext) -> TS>(
-        &'a self,
-        ctx: &mut ProgramContext,
-        mut map_val: F,
-    ) -> impl use<'a, V, TS, F> + IntoTokens {
+
+impl<T: ValueInProgramSized> ValueInProgramSized for CJsonTupleValueToProgram<T> {
+    fn to_expr(&self) -> impl IntoTokens {
         let ts = IterTokens(self.0.iter().map(|v| {
-            let v = map_val(v, ctx);
+            let v = v.to_expr();
             quote!(#v ,)
-        }))
-        .into_token_stream2();
+        }));
         quote!( (#ts) )
+    }
+}
+
+impl<V: ValueSized> ValueSized for CJsonTuple<V> {
+    type TypeSized = Self::Type;
+    fn value_sized_to_program(
+        &self,
+        mut ctx: ProgramContext<'_, '_>,
+    ) -> impl use<'_, V> + crate::values::ValueInProgramSized {
+        CJsonTupleValueToProgram(
+            self.0
+                .iter()
+                .map(|v| v.value_sized_to_program(ctx.as_mut()))
+                .collect(),
+        )
     }
 }
 
@@ -148,12 +214,79 @@ impl<V: ValueNotFromInputSized> ValueNotFromInput for CJsonTuple<V> {
 }
 impl<V: ValueNotFromInputSized> ValueNotFromInputSized for CJsonTuple<V> {
     type TypeNonGenericSized = Self::TypeNonGeneric;
-    fn value_not_from_input_to_into_tokens(&self) -> impl IntoTokens {
-        let ts = IterTokens(self.0.iter().map(|v| {
-            let v = v.value_not_from_input_to_into_tokens();
-            quote!(#v ,)
-        }));
-        quote!( (#ts) )
+    fn value_not_from_input_sized_to_program(&self) -> impl ValueInProgramSized {
+        CJsonTupleValueToProgram(
+            self.0
+                .iter()
+                .map(|v| v.value_not_from_input_sized_to_program())
+                .collect(),
+        )
+    }
+}
+
+pub(crate) struct TupleTypeToProgram<T>(T);
+pub(crate) struct TupleValueToProgram<T>(T);
+
+impl<
+    T1: TypeInProgram<TypeNonGeneric: TypeNonGenericSized>,
+    T2: TypeInProgram<TypeNonGeneric: TypeNonGenericSized>,
+> TypeInProgram for TupleTypeToProgram<(T1, T2)>
+{
+    type TypeNonGeneric = Tuple<(T1::TypeNonGeneric, T2::TypeNonGeneric)>;
+    fn to_ty(&self) -> impl IntoTokens {
+        let Self((a, b)) = self;
+        let a = a.to_ty();
+        let b = b.to_ty();
+        quote!( (#a, #b,) )
+    }
+    fn generate_sample_inputs<'a, 'g>(
+        &'a self,
+        mut g: crate::program::GeneratingSampleInputs<'g>,
+    ) -> mutatis::Result<super::GeneratedGenericType<'a, 'g, Self::TypeNonGeneric>> {
+        let Self((a, b)) = self;
+        let a = a.generate_sample_inputs(g.as_mut())?.into_owned();
+        let b = b.generate_sample_inputs(g.as_mut())?.into_owned();
+        Ok(Tuple((a, b)).into())
+    }
+}
+
+impl<T1: ValueInProgramSized, T2: ValueInProgramSized> ValueInProgram
+    for TupleValueToProgram<(T1, T2)>
+{
+    fn ty(&self) -> impl IntoTokens {
+        let Self((a, b)) = self;
+        let a = a.ty();
+        let b = b.ty();
+        quote!( (#a, #b,) )
+    }
+    crate::values::impl_to_expr_of_pointer! {}
+
+    fn to_serde_expr(&self) -> impl IntoTokens {
+        let Self((a, b)) = self;
+        let a = a.to_serde_expr();
+        let b = b.to_serde_expr();
+        quote!( (#a, #b,) )
+    }
+
+    fn generate_sample_inputs(
+        &self,
+        mut g: crate::program::GeneratingSampleInputs<'_>,
+    ) -> mutatis::Result<()> {
+        let Self((a, b)) = self;
+        () = a.generate_sample_inputs(g.as_mut())?;
+        () = b.generate_sample_inputs(g.as_mut())?;
+        Ok(())
+    }
+}
+
+impl<T1: ValueInProgramSized, T2: ValueInProgramSized> ValueInProgramSized
+    for TupleValueToProgram<(T1, T2)>
+{
+    fn to_expr(&self) -> impl IntoTokens {
+        let Self((a, b)) = self;
+        let a = a.to_expr();
+        let b = b.to_expr();
+        quote!( (#a, #b,) )
     }
 }
 
@@ -161,21 +294,14 @@ impl<T1: TypeSized, T2: TypeSized> Type for Tuple<(T1, T2)> {
     type NonGeneric = Tuple<(T1::NonGeneric, T2::NonGeneric)>;
     type ValueMaybeFromInput =
         ValueTopLevelMaybeFromInput<Tuple<(T1::ValueMaybeFromInput, T2::ValueMaybeFromInput)>>;
-    fn type_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, T1, T2> + IntoTokens {
-        let Self((t1, t2)) = self;
-        let t1 = t1.type_to_program(ctx);
-        let t2 = t2.type_to_program(ctx);
-        quote!((#t1, #t2,))
-    }
-    fn get_concrete_type_in<'a>(
-        &'a self,
-        cts: &'a ConcreteTypes,
-    ) -> std::borrow::Cow<'a, Self::NonGeneric> {
-        let Self((t1, t2)) = self;
-        std::borrow::Cow::Owned(Tuple((
-            T1::get_concrete_type_in(t1, cts).into_owned(),
-            T2::get_concrete_type_in(t2, cts).into_owned(),
-        )))
+    fn type_to_program(
+        &self,
+        mut ctx: ProgramContext<'_, '_>,
+    ) -> impl use<'_, T1, T2> + TypeInProgram<TypeNonGeneric = Self::NonGeneric> {
+        let Self((a, b)) = self;
+        let a = a.type_to_program(ctx.as_mut());
+        let b = b.type_to_program(ctx.as_mut());
+        TupleTypeToProgram((a, b))
     }
     impl_type_for_sized! {}
 }
@@ -187,11 +313,11 @@ impl<T1: TypeSized, T2: TypeSized> TypeSized for Tuple<(T1, T2)> {
 
 impl<T1: TypeNonGenericSized, T2: TypeNonGenericSized> TypeNonGeneric for Tuple<(T1, T2)> {
     type ValueNotFromInput = Tuple<(T1::ValueNotFromInput, T2::ValueNotFromInput)>;
-    fn type_non_generic_to_into_tokens(&self) -> impl IntoTokens {
-        let Self((t1, t2)) = self;
-        let t1 = t1.type_non_generic_to_into_tokens();
-        let t2 = t2.type_non_generic_to_into_tokens();
-        quote!((#t1, #t2,))
+    fn type_non_generic_to_program(&self) -> impl TypeInProgram<TypeNonGeneric = Self> {
+        let Self((a, b)) = self;
+        let a = a.type_non_generic_to_program();
+        let b = b.type_non_generic_to_program();
+        TupleTypeToProgram((a, b))
     }
     type TopLevelInputTypeNonGeneric = Self::TopLevelInputType;
 }
@@ -233,22 +359,27 @@ impl<T1: ValueSized, T2: ValueSized> Value for Tuple<(T1, T2)> {
         )))
     }
 
-    fn value_to_serde(&self, ctx: &mut ProgramContext) -> impl use<'_, T1, T2> + IntoTokens {
-        let Self((t1, t2)) = self;
-        let t1 = t1.value_to_serde(ctx);
-        let t2 = t2.value_to_serde(ctx);
-        quote!( (#t1, #t2,) )
+    fn generate_value_of_type(ty: &Self::Type, cx: &mut mutatis::Context) -> mutatis::Result<Self> {
+        let Tuple((t1, t2)) = ty;
+
+        Ok(Self((
+            T1::generate_value_of_type(t1, cx)?,
+            T2::generate_value_of_type(t2, cx)?,
+        )))
     }
 
     impl_pointer_value_to_program! {'_, T1, T2}
 }
 impl<T1: ValueSized, T2: ValueSized> ValueSized for Tuple<(T1, T2)> {
     type TypeSized = Self::Type;
-    fn value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, T1, T2> + IntoTokens {
-        let Self((t1, t2)) = self;
-        let t1 = t1.value_to_program(ctx);
-        let t2 = t2.value_to_program(ctx);
-        quote!( (#t1, #t2,) )
+    fn value_sized_to_program(
+        &self,
+        mut ctx: ProgramContext<'_, '_>,
+    ) -> impl use<'_, T1, T2> + ValueInProgramSized {
+        let Self((a, b)) = self;
+        let a = a.value_sized_to_program(ctx.as_mut());
+        let b = b.value_sized_to_program(ctx.as_mut());
+        TupleValueToProgram((a, b))
     }
 }
 
@@ -264,10 +395,10 @@ impl<T1: ValueNotFromInputSized, T2: ValueNotFromInputSized> ValueNotFromInputSi
     for Tuple<(T1, T2)>
 {
     type TypeNonGenericSized = Self::TypeNonGeneric;
-    fn value_not_from_input_to_into_tokens(&self) -> impl IntoTokens {
-        let Self((t1, t2)) = self;
-        let t1 = t1.value_not_from_input_to_into_tokens();
-        let t2 = t2.value_not_from_input_to_into_tokens();
-        quote!( (#t1, #t2,) )
+    fn value_not_from_input_sized_to_program(&self) -> impl ValueInProgramSized {
+        let Self((a, b)) = self;
+        let a = a.value_not_from_input_sized_to_program();
+        let b = b.value_not_from_input_sized_to_program();
+        TupleValueToProgram((a, b))
     }
 }

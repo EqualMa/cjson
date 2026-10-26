@@ -1,15 +1,17 @@
-use std::{assert_matches, cell::RefCell, rc::Rc};
-
 use arbitrary::Arbitrary;
 use proc_macro2::Ident;
+use ref_cast::RefCast;
 use typed_quote::{IntoTokens, quote};
 
 use crate::{
-    generic_type::{DefineBounds, DefineSizedBounds, GenericType, InputTypesOfGeneric},
+    generic_type::{
+        DefineBounds, DefineSizedBounds, GenericType, GenericTypeToProgram, InputTypesOfGeneric,
+        InputTypesOfGenericToProgram,
+    },
     never_type::{DefineNeverType, NeverType},
-    program::{ProgramContext, SampledValue},
-    types::{Type, TypeNonGeneric, TypeSized},
-    values::{Value, ValueNotFromInput, ValueNotFromInputSized, ValueSized},
+    program::{DefinedArgument, GeneratingSampleInputs, ProgramContext},
+    types::{Type, TypeInProgram, TypeSized},
+    values::{Value, ValueInProgram, ValueInProgramSized, ValueSized, impl_to_expr_of_pointer},
 };
 
 pub(crate) trait TypeOfValueFromInput {}
@@ -19,8 +21,6 @@ pub(crate) trait TypeOfValueFromInput {}
 #[arbitrary(bound = "T: TypeSized")]
 pub(crate) struct ValueFromInput<T: TypeSized> {
     ty: T,
-    #[mutatis(ignore)]
-    inner: Rc<RefCell<Inner>>,
 }
 
 impl<T: TypeSized<DefaultMutate = DM>, DM: Default + mutatis::Generate<T>> ::mutatis::DefaultMutate
@@ -31,14 +31,46 @@ impl<T: TypeSized<DefaultMutate = DM>, DM: Default + mutatis::Generate<T>> ::mut
 
 impl<T: TypeSized> ValueFromInput<T> {
     pub(crate) fn new(ty: T) -> ValueFromInput<T> {
-        Self {
-            ty,
-            inner: Default::default(),
-        }
+        Self { ty }
     }
 
     pub(crate) fn as_type(&self) -> &T {
         &self.ty
+    }
+}
+
+pub(crate) struct ValueFromInputToProgram<'a, T: TypeSized, TY: TypeInProgram> {
+    value: &'a ValueFromInput<T>,
+    ty: TY,
+    arg: DefinedArgument,
+}
+
+impl<T: TypeSized, TY: TypeInProgram<TypeNonGeneric = T::NonGenericSized>> ValueInProgram
+    for ValueFromInputToProgram<'_, T, TY>
+{
+    fn ty(&self) -> impl IntoTokens {
+        self.ty.to_ty()
+    }
+
+    impl_to_expr_of_pointer! {}
+
+    fn to_serde_expr(&self) -> impl IntoTokens {
+        let arg = self.arg.name();
+        quote!( &#arg )
+    }
+
+    fn generate_sample_inputs(&self, mut g: GeneratingSampleInputs<'_>) -> mutatis::Result<()> {
+        let ty = self.ty.generate_sample_inputs(g.as_mut())?.into_owned();
+
+        g.generate_sample_argument(self.arg.index(), &ty)
+    }
+}
+
+impl<T: TypeSized, TY: TypeInProgram<TypeNonGeneric = T::NonGenericSized>> ValueInProgramSized
+    for ValueFromInputToProgram<'_, T, TY>
+{
+    fn to_expr(&self) -> impl IntoTokens {
+        self.arg.name()
     }
 }
 
@@ -55,9 +87,8 @@ impl<T: TypeSized> Value for ValueFromInput<T> {
         Ok(Self::new(ty.clone()))
     }
 
-    fn value_to_serde(&self, ctx: &mut ProgramContext) -> impl use<'_, T> + IntoTokens {
-        let val = self.value_to_program(ctx);
-        quote!( &#val )
+    fn generate_value_of_type(ty: &Self::Type, _: &mut mutatis::Context) -> mutatis::Result<Self> {
+        Ok(Self::new(ty.clone()))
     }
 
     crate::values::impl_pointer_value_to_program! {'_, T}
@@ -66,39 +97,17 @@ impl<T: TypeSized> Value for ValueFromInput<T> {
 impl<T: TypeSized> ValueSized for ValueFromInput<T> {
     type TypeSized = T;
 
-    fn value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, T> + IntoTokens {
-        {
-            let inner = &*self.inner.borrow();
-            match inner {
-                Inner::NotDefined => {}
-                Inner::Defined(ident) => return ident.clone(),
-            }
+    fn value_sized_to_program(
+        &self,
+        mut ctx: ProgramContext<'_, '_>,
+    ) -> impl use<'_, T> + ValueInProgramSized {
+        let ty = self.ty.type_to_program(ctx.as_mut());
+        let arg = ctx.define_arg(ty.to_ty().into_token_stream2());
+        ValueFromInputToProgram {
+            value: self,
+            ty,
+            arg,
         }
-
-        let ty = self.ty.type_to_program(ctx);
-
-        let inner = &mut *self.inner.borrow_mut();
-        assert_matches!(inner, Inner::NotDefined);
-        let arg = ctx.define_arg(ty.into_token_stream2(), {
-            let ty: T = self.ty.clone();
-            Box::new(move |cts: &_, u: &mut arbitrary::Unstructured<'_>| {
-                let ty: std::borrow::Cow<T::NonGeneric> = ty.get_concrete_type_in(cts);
-
-                let val =
-                    <<T::NonGeneric as TypeNonGeneric>::ValueNotFromInput>::arbitrary_value_of_type(
-                        &ty, u,
-                    )?;
-                let ts = val
-                    .value_not_from_input_to_into_tokens()
-                    .into_token_stream2();
-                Ok(SampledValue {
-                    value: ts,
-                    contains_unreachable_value: val.is_unreachable(),
-                })
-            })
-        });
-        *inner = Inner::Defined(arg.clone());
-        arg
     }
 }
 
@@ -122,90 +131,53 @@ impl Arbitrary<'_> for Inner {
 #[arbitrary(bound = "B: DefineSizedBounds")]
 pub(crate) struct ValueFromInputOfTrait<B: DefineSizedBounds> {
     ty: GenericType<B>,
-    #[mutatis(ignore)]
-    inner: Rc<RefCell<Inner>>,
+}
+
+pub(crate) struct ValueFromInputOfTraitToProgram<B: DefineSizedBounds> {
+    ty: GenericTypeToProgram<B>,
+    arg: DefinedArgument,
+}
+
+impl<B: DefineSizedBounds> ValueInProgram for ValueFromInputOfTraitToProgram<B> {
+    fn ty(&self) -> impl IntoTokens {
+        self.ty.to_ty()
+    }
+
+    crate::values::impl_to_expr_of_pointer! {}
+
+    fn to_serde_expr(&self) -> impl IntoTokens {
+        let arg = self.arg.name();
+        quote!( &#arg )
+    }
+
+    fn generate_sample_inputs(&self, mut g: GeneratingSampleInputs<'_>) -> mutatis::Result<()> {
+        let ty = self.ty.generate_sample_inputs(g.as_mut())?.into_owned();
+        g.generate_sample_argument(self.arg.index(), &ty)
+    }
+}
+
+impl<B: DefineSizedBounds> ValueInProgramSized for ValueFromInputOfTraitToProgram<B> {
+    fn to_expr(&self) -> impl IntoTokens {
+        self.arg.name()
+    }
 }
 
 impl<B: DefineSizedBounds> ValueFromInputOfTrait<B> {
     pub(crate) fn new(ty: GenericType<B>) -> Self {
-        Self {
-            ty,
-            inner: Default::default(),
-        }
+        Self { ty }
     }
 
     pub(crate) fn ty(&self) -> &GenericType<B> {
         &self.ty
     }
 
-    pub(crate) fn to_serde(&self, ctx: &mut ProgramContext) -> impl IntoTokens {
-        let val = self.to_program(ctx);
-        quote!( &#val )
-    }
-
-    pub(crate) fn to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, B> + IntoTokens {
-        {
-            let inner = &*self.inner.borrow();
-            match inner {
-                Inner::NotDefined => {}
-                Inner::Defined(ident) => return ident.clone(),
-            }
-        }
-
-        let ty = self.ty.to_program(ctx);
-
-        let inner = &mut *self.inner.borrow_mut();
-        assert_matches!(inner, Inner::NotDefined);
-        let arg = ctx.define_arg(ty.into_token_stream2(), {
-            let ty: GenericType<B::DefineSizedBounds> = self.ty.clone();
-            Box::new(move |cts: &_, u: &mut arbitrary::Unstructured<'_>| {
-                type CTS<B> = <B as DefineSizedBounds>::ConcreteTypesSized;
-                type VN<B> = <CTS<B> as TypeNonGeneric>::ValueNotFromInput;
-
-                let ty: &B::ConcreteTypesSized = ty.get_concrete_type_in(cts);
-
-                let val = <VN<B> as Value>::arbitrary_value_of_type(&ty, u)?;
-
-                let ts = val
-                    .value_not_from_input_to_into_tokens()
-                    .into_token_stream2();
-                Ok(SampledValue {
-                    value: ts,
-                    contains_unreachable_value: val.is_unreachable(),
-                })
-            })
-        });
-        *inner = Inner::Defined(arg.clone());
-        arg
-    }
-
-    pub(crate) fn ref_value_to_program(
+    pub(crate) fn to_program(
         &self,
-        ctx: &mut ProgramContext,
-    ) -> impl use<'_, B> + IntoTokens {
-        let arg = self.to_program(ctx);
-        quote!( &#arg )
-    }
-    pub(crate) fn box_value_to_program(
-        &self,
-        ctx: &mut ProgramContext,
-    ) -> impl use<'_, B> + IntoTokens {
-        let arg = self.to_program(ctx);
-        quote!( Box::new(#arg) )
-    }
-    pub(crate) fn rc_value_to_program(
-        &self,
-        ctx: &mut ProgramContext,
-    ) -> impl use<'_, B> + IntoTokens {
-        let arg = self.to_program(ctx);
-        quote!( ::std::rc::Rc::new(#arg) )
-    }
-    pub(crate) fn arc_value_to_program(
-        &self,
-        ctx: &mut ProgramContext,
-    ) -> impl use<'_, B> + IntoTokens {
-        let arg = self.to_program(ctx);
-        quote!( ::std::sync::Arc::new(#arg) )
+        mut ctx: ProgramContext<'_, '_>,
+    ) -> ValueFromInputOfTraitToProgram<B> {
+        let ty = self.ty.to_program(ctx.as_mut());
+        let arg = ctx.define_arg(ty.to_ty().into_token_stream2());
+        ValueFromInputOfTraitToProgram { ty, arg }
     }
 }
 
@@ -213,104 +185,70 @@ impl<B: DefineSizedBounds> ValueFromInputOfTrait<B> {
 #[arbitrary(bound = "B: DefineBounds")]
 pub(crate) struct ValueFromInputOfTraitMaybeSized<B: DefineBounds> {
     ty: GenericType<B>,
-    #[mutatis(ignore)]
-    inner: Rc<RefCell<Inner>>,
+}
+
+pub(crate) struct ValueFromInputOfTraitMaybeSizedToProgram<B: DefineBounds> {
+    ty: GenericTypeToProgram<B>,
+    arg: DefinedArgument,
+}
+
+impl<B: DefineBounds> ValueInProgram for ValueFromInputOfTraitMaybeSizedToProgram<B> {
+    fn ty(&self) -> impl IntoTokens {
+        self.ty.to_ty()
+    }
+
+    fn to_expr_of_ref(&self) -> impl IntoTokens {
+        let tp = self.ty.to_ty();
+        let arg = self.arg.name();
+        quote!( ::std::borrow::Borrow::<#tp>::borrow(&#arg) )
+    }
+
+    fn to_expr_of_box(&self) -> impl IntoTokens {
+        let tp = self.ty.to_ty();
+        let arg = self.arg.name();
+        quote!( ::std::convert::Into::<::std::boxed::Box<#tp>>::into(#arg) )
+    }
+
+    fn to_expr_of_rc(&self) -> impl IntoTokens {
+        let tp = self.ty.to_ty();
+        let arg = self.arg.name();
+        quote!( ::std::convert::Into::<::std::rc::Rc<#tp>>::into(#arg) )
+    }
+
+    fn to_expr_of_arc(&self) -> impl IntoTokens {
+        let tp = self.ty.to_ty();
+        let arg = self.arg.name();
+        quote!( ::std::convert::Into::<::std::sync::Arc<#tp>>::into(#arg) )
+    }
+
+    fn to_serde_expr(&self) -> impl IntoTokens {
+        let arg = self.arg.name();
+        quote!( &#arg )
+    }
+
+    fn generate_sample_inputs(&self, mut g: GeneratingSampleInputs<'_>) -> mutatis::Result<()> {
+        let ty = self.ty.generate_sample_inputs(g.as_mut())?;
+        let ty = <_ as Type>::type_into_top_level_input(ty.as_ref());
+        g.generate_sample_argument(self.arg.index(), &ty)
+    }
 }
 
 impl<B: DefineBounds> ValueFromInputOfTraitMaybeSized<B> {
     pub(crate) fn new(ty: GenericType<B>) -> Self {
-        Self {
-            ty,
-            inner: Default::default(),
-        }
+        Self { ty }
     }
 
     pub(crate) fn ty(&self) -> &GenericType<B> {
         &self.ty
     }
 
-    pub(crate) fn to_serde(&self, ctx: &mut ProgramContext) -> impl IntoTokens {
-        self.ref_value_to_program(ctx)
-    }
-
-    pub(crate) fn ref_value_to_program(
+    pub(crate) fn to_program(
         &self,
-        ctx: &mut ProgramContext,
-    ) -> impl use<'_, B> + IntoTokens {
-        let tp = self.ty.to_program(ctx);
-        let arg = self.get_arg_name(ctx);
-
-        quote!( ::std::borrow::Borrow::<#tp>::borrow(&#arg) )
-    }
-    pub(crate) fn box_value_to_program(
-        &self,
-        ctx: &mut ProgramContext,
-    ) -> impl use<'_, B> + IntoTokens {
-        let tp = self.ty.to_program(ctx);
-        let arg = self.get_arg_name(ctx);
-
-        quote!( ::std::convert::Into::<::std::boxed::Box<#tp>>::into(#arg) )
-    }
-    pub(crate) fn rc_value_to_program(
-        &self,
-        ctx: &mut ProgramContext,
-    ) -> impl use<'_, B> + IntoTokens {
-        let tp = self.ty.to_program(ctx);
-        let arg = self.get_arg_name(ctx);
-
-        quote!( ::std::convert::Into::<::std::rc::Rc<#tp>>::into(#arg) )
-    }
-    pub(crate) fn arc_value_to_program(
-        &self,
-        ctx: &mut ProgramContext,
-    ) -> impl use<'_, B> + IntoTokens {
-        let tp = self.ty.to_program(ctx);
-        let arg = self.get_arg_name(ctx);
-
-        quote!( ::std::convert::Into::<::std::sync::Arc<#tp>>::into(#arg) )
-    }
-
-    fn get_arg_name(&self, ctx: &mut ProgramContext) -> Ident {
-        {
-            let inner = &*self.inner.borrow();
-            match inner {
-                Inner::NotDefined => {}
-                Inner::Defined(ident) => return ident.clone(),
-            }
-        }
-
-        let ty = self.ty.to_program(ctx);
-
-        let inner = &mut *self.inner.borrow_mut();
-        assert_matches!(inner, Inner::NotDefined);
-        let arg = ctx.define_arg(
-            quote!( <#ty as ::cjson_fuzz_tests::TypeFromInput>::InputType ).into_token_stream2(),
-            {
-                let ty: GenericType<B> = self.ty.clone();
-                Box::new(move |cts: &_, u: &mut arbitrary::Unstructured<'_>| {
-                    type CTS<B> = <B as DefineBounds>::ConcreteTypes;
-                    type InputType<B> = <CTS<B> as TypeNonGeneric>::TopLevelInputTypeNonGeneric;
-                    type InputTypeValue<B> = <InputType<B> as TypeNonGeneric>::ValueNotFromInput;
-
-                    let ty: &B::ConcreteTypes = ty.get_concrete_type_in(cts);
-
-                    let ty_input: InputType<B> =
-                        <B::ConcreteTypes as Type>::type_into_top_level_input(ty);
-
-                    let val = <InputTypeValue<B> as Value>::arbitrary_value_of_type(&ty_input, u)?;
-
-                    let ts = val
-                        .value_not_from_input_to_into_tokens()
-                        .into_token_stream2();
-                    Ok(SampledValue {
-                        value: ts,
-                        contains_unreachable_value: val.is_unreachable(),
-                    })
-                })
-            },
-        );
-        *inner = Inner::Defined(arg.clone());
-        arg
+        mut ctx: ProgramContext<'_, '_>,
+    ) -> ValueFromInputOfTraitMaybeSizedToProgram<B> {
+        let ty = self.ty.to_program(ctx.as_mut());
+        let arg = ctx.define_arg(ty.to_ty().into_token_stream2());
+        ValueFromInputOfTraitMaybeSizedToProgram { ty, arg }
     }
 }
 
@@ -318,16 +256,40 @@ impl<B: DefineBounds> ValueFromInputOfTraitMaybeSized<B> {
 #[arbitrary(bound = "T: DefineNeverType")]
 pub(crate) struct NeverValueFromInput<T: DefineNeverType> {
     ty: T,
-    #[mutatis(ignore)]
-    inner: Rc<RefCell<Inner>>,
 }
 
 impl<T: DefineNeverType> NeverValueFromInput<T> {
     pub(crate) fn new(ty: T) -> Self {
-        Self {
-            ty,
-            inner: Default::default(),
-        }
+        Self { ty }
+    }
+}
+
+pub(crate) struct NeverValueFromInputToProgram<'a, T: DefineNeverType> {
+    arg: DefinedArgument,
+    define_never_type: &'a T,
+}
+
+impl<T: DefineNeverType> ValueInProgram for NeverValueFromInputToProgram<'_, T> {
+    fn ty(&self) -> impl IntoTokens {
+        self.define_never_type.ty()
+    }
+
+    crate::values::impl_to_expr_of_pointer! {}
+
+    fn to_serde_expr(&self) -> impl IntoTokens {
+        let arg = self.arg.name();
+        quote!( &#arg )
+    }
+
+    fn generate_sample_inputs(&self, g: GeneratingSampleInputs<'_>) -> mutatis::Result<()> {
+        let ty = NeverType::ref_cast(self.define_never_type);
+        g.generate_sample_argument_impl::<crate::never_type::PanicAsNever<T>>(self.arg.index(), ty)
+    }
+}
+
+impl<T: DefineNeverType> ValueInProgramSized for NeverValueFromInputToProgram<'_, T> {
+    fn to_expr(&self) -> impl IntoTokens {
+        self.arg.name()
     }
 }
 
@@ -345,9 +307,11 @@ impl<T: DefineNeverType> Value for NeverValueFromInput<T> {
         Ok(Self::new(ty.clone()))
     }
 
-    fn value_to_serde(&self, ctx: &mut ProgramContext) -> impl use<'_, T> + IntoTokens {
-        let val = self.value_to_program(ctx);
-        quote!( &#val )
+    fn generate_value_of_type(
+        NeverType(ty): &Self::Type,
+        _: &mut mutatis::Context,
+    ) -> mutatis::Result<Self> {
+        Ok(Self::new(ty.clone()))
     }
 
     crate::values::impl_pointer_value_to_program! {'_, T}
@@ -355,8 +319,15 @@ impl<T: DefineNeverType> Value for NeverValueFromInput<T> {
 
 impl<T: DefineNeverType> ValueSized for NeverValueFromInput<T> {
     type TypeSized = NeverType<T>;
-    fn value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, T> + IntoTokens {
-        ctx.define_arg_of_never_type(self.ty.ty().into_token_stream2())
+    fn value_sized_to_program(
+        &self,
+        mut ctx: ProgramContext<'_, '_>,
+    ) -> impl use<'_, T> + ValueInProgramSized {
+        let arg = ctx.define_arg(self.ty.ty().into_token_stream2());
+        NeverValueFromInputToProgram {
+            arg,
+            define_never_type: &self.ty,
+        }
     }
 }
 
@@ -364,65 +335,50 @@ impl<T: DefineNeverType> ValueSized for NeverValueFromInput<T> {
 #[arbitrary(bound = "B: DefineBounds")]
 pub(crate) struct ValueFromInputOfTraitInputTypes<B: DefineBounds> {
     ty: InputTypesOfGeneric<B>,
-    #[mutatis(ignore)]
-    inner: Rc<RefCell<Inner>>,
+}
+pub(crate) struct ValueFromInputOfTraitInputTypesToProgram<B: DefineBounds> {
+    ty: InputTypesOfGenericToProgram<B>,
+    arg: DefinedArgument,
+}
+
+impl<B: DefineBounds> ValueInProgram for ValueFromInputOfTraitInputTypesToProgram<B> {
+    fn ty(&self) -> impl IntoTokens {
+        self.ty.to_ty()
+    }
+
+    crate::values::impl_to_expr_of_pointer! {}
+
+    fn to_serde_expr(&self) -> impl IntoTokens {
+        let arg = self.arg.name();
+        quote!( &#arg )
+    }
+
+    fn generate_sample_inputs(&self, mut g: GeneratingSampleInputs<'_>) -> mutatis::Result<()> {
+        let ty = self.ty.generate_sample_inputs(g.as_mut())?.into_owned();
+        g.generate_sample_argument(self.arg.index(), &ty)
+    }
+}
+
+impl<B: DefineBounds> ValueInProgramSized for ValueFromInputOfTraitInputTypesToProgram<B> {
+    fn to_expr(&self) -> impl IntoTokens {
+        self.arg.name()
+    }
 }
 
 impl<B: DefineBounds> ValueFromInputOfTraitInputTypes<B> {
     pub(crate) fn new(ty: InputTypesOfGeneric<B>) -> Self {
-        Self {
-            ty,
-            inner: Default::default(),
-        }
+        Self { ty }
     }
     pub(crate) fn ty(&self) -> &InputTypesOfGeneric<B> {
         &self.ty
     }
-    pub(crate) fn to_serde(&self, ctx: &mut ProgramContext) -> impl use<'_, B> + IntoTokens {
-        let val = self.get_arg_name(ctx);
-        quote!( &#val )
-    }
-    pub(crate) fn to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, B> + IntoTokens {
-        self.get_arg_name(ctx)
-    }
 
-    fn get_arg_name(&self, ctx: &mut ProgramContext) -> Ident {
-        {
-            let inner = &*self.inner.borrow();
-            match inner {
-                Inner::NotDefined => {}
-                Inner::Defined(ident) => return ident.clone(),
-            }
-        }
-
-        let ty = self.ty.to_program(ctx);
-
-        let inner = &mut *self.inner.borrow_mut();
-        assert_matches!(inner, Inner::NotDefined);
-        let arg = ctx.define_arg(
-            quote!( <#ty as ::cjson_fuzz_tests::TypeFromInput>::InputType ).into_token_stream2(),
-            {
-                let ty = self.ty.clone();
-                Box::new(move |cts: &_, u: &mut arbitrary::Unstructured<'_>| {
-                    type CTS<B> = <B as DefineBounds>::ConcreteTypes;
-                    type InputType<B> = <CTS<B> as TypeNonGeneric>::TopLevelInputTypeNonGeneric;
-                    type InputTypeValue<B> = <InputType<B> as TypeNonGeneric>::ValueNotFromInput;
-
-                    let ty_input: InputType<B> = ty.get_concrete_type_in(cts);
-
-                    let val = <InputTypeValue<B> as Value>::arbitrary_value_of_type(&ty_input, u)?;
-
-                    let ts = val
-                        .value_not_from_input_to_into_tokens()
-                        .into_token_stream2();
-                    Ok(SampledValue {
-                        value: ts,
-                        contains_unreachable_value: val.is_unreachable(),
-                    })
-                })
-            },
-        );
-        *inner = Inner::Defined(arg.clone());
-        arg
+    pub(crate) fn to_program(
+        &self,
+        mut ctx: ProgramContext<'_, '_>,
+    ) -> ValueFromInputOfTraitInputTypesToProgram<B> {
+        let ty = self.ty.to_program(ctx.as_mut());
+        let arg = ctx.define_arg(ty.to_ty().into_token_stream2());
+        ValueFromInputOfTraitInputTypesToProgram { ty, arg }
     }
 }

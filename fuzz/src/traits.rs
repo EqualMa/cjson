@@ -1,24 +1,31 @@
 use core::fmt;
 
 use arbitrary::Arbitrary;
-use typed_quote::{IntoTokens, quote};
+use typed_quote::{IntoTokens, ToTokens, quote};
 
 use crate::{
-    generic_type::{GenericType, InputTypesOfGeneric},
+    generic_type::{
+        GenericType, GenericTypeToProgram, InputTypesOfGeneric, InputTypesOfGenericToProgram,
+    },
     never_type::{DefineNeverType, NeverType},
-    program::ProgramContext,
+    program::{GeneratingSampleInputs, ProgramContext},
     types::{
         CJsonArrayOfIter, CJsonChainArray, CJsonChainObject, CJsonChainString, CJsonEither,
         CJsonEmptyArray, CJsonEmptyObject, CJsonObjectOfIter, CJsonTuple, ExternEither,
-        FiniteFloat, Float, ImplTrait, Int, JsonLiteral, Tuple, Type, TypeNonGeneric,
-        TypeNonGenericIntoType, TypeNonGenericSized, TypeOfArc, TypeOfArray, TypeOfBox,
-        TypeOfOption, TypeOfRc, TypeOfRef, TypeOfSlice, TypeOfStr, TypeOfString, TypeOfVec,
-        TypeSized,
+        FiniteFloat, Float, GeneratedGenericType, ImplTrait, Int, JsonLiteral, Tuple, Type,
+        TypeInProgram, TypeNonGeneric, TypeNonGenericIntoType, TypeNonGenericSized, TypeOfArc,
+        TypeOfArray, TypeOfBox, TypeOfOption, TypeOfRc, TypeOfRef, TypeOfSlice, TypeOfStr,
+        TypeOfString, TypeOfVec, TypeSized,
     },
     value_from_input::{
-        ValueFromInputOfTrait, ValueFromInputOfTraitInputTypes, ValueFromInputOfTraitMaybeSized,
+        ValueFromInputOfTrait, ValueFromInputOfTraitInputTypes,
+        ValueFromInputOfTraitInputTypesToProgram, ValueFromInputOfTraitMaybeSized,
+        ValueFromInputOfTraitMaybeSizedToProgram, ValueFromInputOfTraitToProgram,
     },
-    values::{Value, ValueNotFromInput, ValueNotFromInputSized, ValueSized},
+    values::{
+        Value, ValueInProgram, ValueInProgramSized, ValueNotFromInput, ValueNotFromInputSized,
+        ValueNotFromInputSizedToProgram, ValueSized,
+    },
 };
 
 pub(crate) trait Trait: 'static + fmt::Debug + Clone + Copy {
@@ -37,11 +44,11 @@ pub(crate) trait TraitSized: Trait<Types = Self::TypesSized, TraitSized = Self> 
 pub(crate) struct CJsonNever;
 
 impl DefineNeverType for CJsonNever {
-    fn paren_panic_args(&self) -> impl IntoTokens {
+    fn paren_panic_args(&self) -> impl IntoTokens + ToTokens {
         quote! { ("initiating ::cjson::values::Never") }
     }
 
-    fn ty(&self) -> impl IntoTokens {
+    fn ty(&self) -> impl IntoTokens + ToTokens {
         quote!(::cjson::values::Never)
     }
 }
@@ -59,6 +66,289 @@ macro_rules! expand_if_not {
 macro_rules! expand_if_else {
     [[]             {$($if:tt)*} {$($else:tt)*}] => [$($else)*];
     [[$($pred:tt)+] {$($if:tt)*} {$($else:tt)*}] => [$($if)*];
+}
+
+macro_rules! ident_list {
+    (
+        []
+        macro_bang{$($macro_bang:tt)+} $(prepend{$($prepend:tt)*})? $(append{$($append:tt)*})?
+    ) => {
+        $($macro_bang)+ { $($($prepend)*)?
+            tts[]
+            ident_list[]
+        $($($append)*)? }
+    };
+    (
+        [$t0:tt]
+        macro_bang{$($macro_bang:tt)+} $(prepend{$($prepend:tt)*})? $(append{$($append:tt)*})?
+    ) => {
+        $($macro_bang)+ { $($($prepend)*)?
+            tts[$t0]
+            ident_list[__T0]
+        $($($append)*)? }
+    };
+    (
+        [$t0:tt $t1:tt]
+        macro_bang{$($macro_bang:tt)+} $(prepend{$($prepend:tt)*})? $(append{$($append:tt)*})?
+    ) => {
+        $($macro_bang)+ { $($($prepend)*)?
+            tts[$t0 $t1]
+            ident_list[__T0 __T1]
+        $($($append)*)? }
+    };
+    // 3
+    (
+        [$t0:tt $t1:tt $t2:tt]
+        macro_bang{$($macro_bang:tt)+} $(prepend{$($prepend:tt)*})? $(append{$($append:tt)*})?
+    ) => {
+        $($macro_bang)+ { $($($prepend)*)?
+            tts[$t0 $t1 $t2]
+            ident_list[__T0 __T1 __T2]
+        $($($append)*)? }
+    };
+    // 4
+    (
+        [$t0:tt $t1:tt $t2:tt $t3:tt]
+        macro_bang{$($macro_bang:tt)+} $(prepend{$($prepend:tt)*})? $(append{$($append:tt)*})?
+    ) => {
+        $($macro_bang)+ { $($($prepend)*)?
+            tts[$t0 $t1 $t2 $t3]
+            ident_list[__T0 __T1 __T2 __T3]
+        $($($append)*)? }
+    };
+    // 5
+    (
+        [$t0:tt $t1:tt $t2:tt $t3:tt $t4:tt]
+        macro_bang{$($macro_bang:tt)+} $(prepend{$($prepend:tt)*})? $(append{$($append:tt)*})?
+    ) => {
+        $($macro_bang)+ { $($($prepend)*)?
+            tts[$t0 $t1 $t2 $t3 $t4]
+            ident_list[__T0 __T1 __T2 __T3 __T4]
+        $($($append)*)? }
+    };
+    // 6
+    (
+        [$t0:tt $t1:tt $t2:tt $t3:tt $t4:tt $t5:tt]
+        macro_bang{$($macro_bang:tt)+} $(prepend{$($prepend:tt)*})? $(append{$($append:tt)*})?
+    ) => {
+        $($macro_bang)+ { $($($prepend)*)?
+            tts[$t0 $t1 $t2 $t3 $t4 $t5]
+            ident_list[__T0 __T1 __T2 __T3 __T4 __T5]
+        $($($append)*)? }
+    };
+    // 8
+    (
+        [$t0:tt $t1:tt $t2:tt $t3:tt $t4:tt $t5:tt $t6:tt $t7:tt]
+        macro_bang{$($macro_bang:tt)+} $(prepend{$($prepend:tt)*})? $(append{$($append:tt)*})?
+    ) => {
+        $($macro_bang)+ { $($($prepend)*)?
+            tts[$t0 $t1 $t2 $t3 $t4 $t5 $t6 $t7]
+            ident_list[__T0 __T1 __T2 __T3 __T4 __T5 __T6 __T7]
+        $($($append)*)? }
+    };
+    // 9
+    (
+        [$t0:tt $t1:tt $t2:tt $t3:tt $t4:tt $t5:tt $t6:tt $t7:tt $t8:tt]
+        macro_bang{$($macro_bang:tt)+} $(prepend{$($prepend:tt)*})? $(append{$($append:tt)*})?
+    ) => {
+        $($macro_bang)+ { $($($prepend)*)?
+            tts[$t0 $t1 $t2 $t3 $t4 $t5 $t6 $t7 $t8]
+            ident_list[__T0 __T1 __T2 __T3 __T4 __T5 __T6 __T7 __T8]
+        $($($append)*)? }
+    };
+    // 13
+    (
+        [$t0:tt $t1:tt $t2:tt $t3:tt $t4:tt $t5:tt $t6:tt $t7:tt $t8:tt $t9:tt $t10:tt $t11:tt $t12:tt]
+        macro_bang{$($macro_bang:tt)+} $(prepend{$($prepend:tt)*})? $(append{$($append:tt)*})?
+    ) => {
+        $($macro_bang)+ { $($($prepend)*)?
+            tts[$t0 $t1 $t2 $t3 $t4 $t5 $t6 $t7 $t8 $t9 $t10 $t11 $t12]
+            ident_list[__T0 __T1 __T2 __T3 __T4 __T5 __T6 __T7 __T8 __T9 __T10 __T11 __T12]
+        $($($append)*)? }
+    };
+    // 15
+    (
+        [$t0:tt $t1:tt $t2:tt $t3:tt $t4:tt $t5:tt $t6:tt $t7:tt $t8:tt $t9:tt $t10:tt $t11:tt $t12:tt $t13:tt $t14:tt]
+        macro_bang{$($macro_bang:tt)+} $(prepend{$($prepend:tt)*})? $(append{$($append:tt)*})?
+    ) => {
+        $($macro_bang)+ { $($($prepend)*)?
+            tts[$t0 $t1 $t2 $t3 $t4 $t5 $t6 $t7 $t8 $t9 $t10 $t11 $t12 $t13 $t14]
+            ident_list[__T0 __T1 __T2 __T3 __T4 __T5 __T6 __T7 __T8 __T9 __T10 __T11 __T12 __T13 __T14]
+        $($($append)*)? }
+    };
+    // (
+    //     [$t0:tt $t1:tt $t2:tt $t3:tt $t4:tt $t5:tt $t6:tt $t7:tt $t8:tt $t9:tt $t10:tt $t11:tt $t12:tt $t13:tt $t14:tt $t15:tt $t16:tt]
+    //     macro_bang{$($macro_bang:tt)+} $(prepend{$($prepend:tt)*})? $(append{$($append:tt)*})?
+    // ) => {
+    //     $($macro_bang)+ { $($($prepend)*)?
+    //         tts[$t0 $t1 $t2 $t3 $t4 $t5 $t6 $t7 $t8 $t9 $t10 $t11 $t12 $t13 $t14 $t15 $t16]
+    //         ident_list[__T0 __T1 __T2 __T3 __T4 __T5 __T6 __T7 __T8 __T9 __T10 __T11 __T12 __T13 __T14 __T15 __T16]
+    //     $($($append)*)? }
+    // };
+}
+
+macro_rules! define_enum_to_program {
+    (
+        $(#$attr:tt)*
+        $vis:vis enum $EnumName:ident
+        $(generic {$Generic:ident($GenericTy:ty)})?
+        TypeNonGeneric { $TypeNonGeneric:ty }
+        tts[$({$Variant:ident $($bounds:tt)*})*]
+        ident_list[$($Ident:ident)*]
+    ) => {
+        $(#$attr)*
+        $vis enum $EnumName <$($Ident : $($bounds)*,)*> {
+            $($Generic($GenericTy),)?
+            $($Variant($Ident),)*
+        }
+
+        impl<$($Ident : $($bounds)*,)*> TypeInProgram for $EnumName<$($Ident,)*> {
+            fn to_ty(&self) -> impl IntoTokens {
+                match self {
+                    $(
+                    Self::$Generic(this) => this.to_ty().into_token_stream2(),
+                    )?
+                    $(
+                    Self::$Variant(this) => this.to_ty().into_token_stream2(),
+                    )*
+                }
+            }
+
+            type TypeNonGeneric = $TypeNonGeneric;
+
+            fn generate_sample_inputs<'a, 'g>(
+                &'a self,
+                g: GeneratingSampleInputs<'g>,
+            ) -> mutatis::Result<GeneratedGenericType<'a, 'g, Self::TypeNonGeneric>> {
+                match self {
+                    $(
+                    Self::$Generic(this) => this.generate_sample_inputs(g).map(|v| v.into_owned()),
+                    )?
+                    $(
+                    Self::$Variant(this) => this.generate_sample_inputs(g).map(|v| <$TypeNonGeneric>::$Variant(v.into_owned())),
+                    )*
+                }.map(GeneratedGenericType::Owned)
+            }
+        }
+    };
+}
+
+macro_rules! define_value_to_program {
+    (
+        $(#$attr:tt)*
+        $vis:vis enum $EnumName:ident
+        $(from_input {$FromInput:ident($FromInputTy:ty)})?
+        $(Sized $Sized:tt)?
+        tts[$({$Variant:ident $($bounds:tt)*})*]
+        ident_list[$($Ident:ident)*]
+    ) => {
+        $(#$attr)*
+        $vis enum $EnumName <$($Ident : $($bounds)*,)*> {
+            $($FromInput($FromInputTy),)?
+            $($Variant($Ident),)*
+        }
+
+        impl<$($Ident : $($bounds)*,)*> ValueInProgram for $EnumName<$($Ident,)*> {
+            fn ty(&self) -> impl IntoTokens {
+                match self {
+                    $(
+                    Self::$FromInput(this) => this.ty().into_token_stream2(),
+                    )?
+                    $(
+                    Self::$Variant(this) => this.ty().into_token_stream2(),
+                    )*
+                }
+            }
+
+            fn to_expr_of_ref(&self) -> impl IntoTokens {
+                match self {
+                    $(
+                    Self::$FromInput(this) => this.to_expr_of_ref().into_token_stream2(),
+                    )?
+                    $(
+                    Self::$Variant(this) => this.to_expr_of_ref().into_token_stream2(),
+                    )*
+                }
+            }
+            fn to_expr_of_box(&self) -> impl IntoTokens {
+                match self {
+                    $(
+                    Self::$FromInput(this) => this.to_expr_of_box().into_token_stream2(),
+                    )?
+                    $(
+                    Self::$Variant(this) => this.to_expr_of_box().into_token_stream2(),
+                    )*
+                }
+            }
+            fn to_expr_of_rc(&self) -> impl IntoTokens {
+                match self {
+                    $(
+                    Self::$FromInput(this) => this.to_expr_of_rc().into_token_stream2(),
+                    )?
+                    $(
+                    Self::$Variant(this) => this.to_expr_of_rc().into_token_stream2(),
+                    )*
+                }
+            }
+            fn to_expr_of_arc(&self) -> impl IntoTokens {
+                match self {
+                    $(
+                    Self::$FromInput(this) => this.to_expr_of_arc().into_token_stream2(),
+                    )?
+                    $(
+                    Self::$Variant(this) => this.to_expr_of_arc().into_token_stream2(),
+                    )*
+                }
+            }
+
+            fn to_serde_expr(&self) -> impl IntoTokens {
+                match self {
+                    $(
+                    Self::$FromInput(this) => this.to_serde_expr().into_token_stream2(),
+                    )?
+                    $(
+                    Self::$Variant(this) => this.to_serde_expr().into_token_stream2(),
+                    )*
+                }
+            }
+            fn to_serde_json_value_expr(&self) -> impl IntoTokens {
+                match self {
+                    $(
+                    Self::$FromInput(this) => this.to_serde_json_value_expr().into_token_stream2(),
+                    )?
+                    $(
+                    Self::$Variant(this) => this.to_serde_json_value_expr().into_token_stream2(),
+                    )*
+                }
+            }
+
+            fn generate_sample_inputs(&self, g: GeneratingSampleInputs<'_>) -> mutatis::Result<()> {
+                match self {
+                    $(
+                    Self::$FromInput(this) => this.generate_sample_inputs(g),
+                    )?
+                    $(
+                    Self::$Variant(this) => this.generate_sample_inputs(g),
+                    )*
+                }
+            }
+        }
+
+        expand_if_else! {[$($Sized)?]{
+            impl<$($Ident : $($bounds)*,)*> ValueInProgramSized for $EnumName<$($Ident,)*> {
+                fn to_expr(&self) -> impl IntoTokens {
+                    match self {
+                        $(
+                        Self::$FromInput(this) => this.to_expr().into_token_stream2(),
+                        )?
+                        $(
+                        Self::$Variant(this) => this.to_expr().into_token_stream2(),
+                        )*
+                    }
+                }
+            }
+        }{}}
+    };
 }
 
 macro_rules! define {
@@ -112,22 +402,26 @@ macro_rules! define {
                 type DefaultMutate = TraitTypesMutatorDefault;
             }
 
+            ident_list! {
+                [$({$TraitVariant TypeInProgram<TypeNonGeneric = <$VariantType as Type>::NonGeneric>})+]
+                macro_bang { define_enum_to_program! }
+                prepend {
+                    $vis enum TraitTypesToProgram
+                    generic {
+                        __Generic(GenericTypeToProgram<$TraitName>)
+                    }
+                    TypeNonGeneric { TraitTypesNonGeneric }
+                }
+            }
+
             impl Type for TraitTypes {
                 type ValueMaybeFromInput = ValueMaybeFromInputOfTraitTypes;
                 type NonGeneric = TraitTypesNonGeneric;
-                fn type_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_> + IntoTokens {
+                fn type_to_program(&self, ctx: ProgramContext<'_, '_>) -> impl use<'_> + TypeInProgram<TypeNonGeneric = Self::NonGeneric> {
                     match self {
-                        Self::__Generic(ty) => ty.to_program(ctx).into_token_stream2(),
+                        Self::__Generic(ty) => TraitTypesToProgram::__Generic(ty.to_program(ctx)),
                         $(
-                        Self::$TraitVariant(ty) => ty.type_to_program(ctx).into_token_stream2(),
-                        )+
-                    }
-                }
-                fn get_concrete_type_in<'a>(&'a self, cts: &'a crate::program::ConcreteTypes) -> ::std::borrow::Cow<'a, Self::NonGeneric> {
-                    match self {
-                        Self::__Generic(ty) => ::std::borrow::Cow::Borrowed(ty.get_concrete_type_in(cts)),
-                        $(
-                        Self::$TraitVariant(ty) => ::std::borrow::Cow::Owned(TraitTypesNonGeneric::$TraitVariant(ty.get_concrete_type_in(cts).into_owned())),
+                        Self::$TraitVariant(ty) => TraitTypesToProgram::$TraitVariant(ty.type_to_program(ctx)),
                         )+
                     }
                 }
@@ -217,17 +511,16 @@ macro_rules! define {
                     // $TraitName is Sized
                     crate::types::impl_type_for_sized! {}
                 }}
-
             }
 
             impl TypeNonGeneric for TraitTypesNonGeneric {
                 type ValueNotFromInput = ValueNotFromInputOfTraitTypesNonGeneric;
-                fn type_non_generic_to_into_tokens(&self) -> impl IntoTokens {
-                    match self {
-                        $(
-                        Self::$TraitVariant(ty) => ty.type_non_generic_to_into_tokens().into_token_stream2(),
-                        )+
-                    }
+                fn type_non_generic_to_program(&self) -> impl TypeInProgram<TypeNonGeneric = Self> {
+                    crate::types::TypeNonGenericToProgram(self, |this| {
+                        match this {$(
+                            Self::$TraitVariant(ty) => ty.type_non_generic_to_program().to_ty().into_token_stream2(),
+                        )+}
+                    })
                 }
                 type TopLevelInputTypeNonGeneric = Self::TopLevelInputType;
             }
@@ -427,22 +720,34 @@ macro_rules! define {
                     type DefaultMutate = ValueNotFromInputOfTraitInputTypesNonGenericMutatorDefault;
                 }
 
+                ident_list! {
+                    [$({
+                        $TraitVariant
+                        TypeInProgram<
+                            TypeNonGeneric = <
+                                <$VariantType as Type>::TopLevelInputType
+                                as TypeSized
+                            >::NonGenericSized
+                        >
+                    })+]
+                    macro_bang { define_enum_to_program! }
+                    prepend {
+                        $vis enum TraitInputTypesToProgram
+                        generic {
+                            __Generic(InputTypesOfGenericToProgram<$TraitName>)
+                        }
+                        TypeNonGeneric { TraitInputTypesNonGeneric }
+                    }
+                }
+
                 impl Type for TraitInputTypes {
                     type ValueMaybeFromInput = ValueMaybeFromInputOfTraitInputTypes;
                     type NonGeneric = TraitInputTypesNonGeneric;
-                    fn type_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_> + IntoTokens {
+                    fn type_to_program(&self, ctx: ProgramContext<'_, '_>) -> impl use<'_> + TypeInProgram<TypeNonGeneric = Self::NonGeneric> {
                         match self {
-                            Self::__Generic(ty) => ty.to_program(ctx).into_token_stream2(),
+                            Self::__Generic(ty) => TraitInputTypesToProgram::__Generic(ty.to_program(ctx)),
                             $(
-                            Self::$TraitVariant(ty) => ty.type_to_program(ctx).into_token_stream2(),
-                            )+
-                        }
-                    }
-                    fn get_concrete_type_in<'a>(&'a self, cts: &'a crate::program::ConcreteTypes) -> ::std::borrow::Cow<'a, Self::NonGeneric> {
-                        match self {
-                            Self::__Generic(ty) => ::std::borrow::Cow::Owned(ty.get_concrete_type_in(cts)),
-                            $(
-                            Self::$TraitVariant(ty) => ::std::borrow::Cow::Owned(TraitInputTypesNonGeneric::$TraitVariant(ty.get_concrete_type_in(cts).into_owned())),
+                            Self::$TraitVariant(ty) => TraitInputTypesToProgram::$TraitVariant(ty.type_to_program(ctx)),
                             )+
                         }
                     }
@@ -465,12 +770,12 @@ macro_rules! define {
 
                 impl TypeNonGeneric for TraitInputTypesNonGeneric {
                     type ValueNotFromInput = ValueNotFromInputOfTraitInputTypesNonGeneric;
-                    fn type_non_generic_to_into_tokens(&self) -> impl IntoTokens {
-                        match self {
-                            $(
-                            Self::$TraitVariant(ty) => ty.type_non_generic_to_into_tokens().into_token_stream2(),
-                            )+
-                        }
+                    fn type_non_generic_to_program(&self) -> impl TypeInProgram<TypeNonGeneric = Self> {
+                        crate::types::TypeNonGenericToProgram(self, |this| {
+                            match this { $(
+                                Self::$TraitVariant(ty) => ty.type_non_generic_to_program().to_ty().into_token_stream2(),
+                            )+ }
+                        })
                     }
                     type TopLevelInputTypeNonGeneric = Self::TopLevelInputType;
                 }
@@ -514,23 +819,43 @@ macro_rules! define {
                             )+
                         }
                     }
-                    fn value_to_serde(&self, ctx: &mut ProgramContext) -> impl use<'_> + IntoTokens {
-                        match self {
-                            Self::__FromInput(val) => val.to_serde(ctx).into_token_stream2(),
+
+                    fn generate_value_of_type(
+                        ty: &Self::Type,
+                        cx: &mut ::mutatis::Context,
+                    ) -> ::mutatis::Result<Self> {
+                        match ty {
+                            TraitInputTypes::__Generic(ty) => Ok(Self::__FromInput(
+                                ValueFromInputOfTraitInputTypes::new(ty.clone())
+                            )),
                             $(
-                            Self::$TraitVariant(val) => val.value_to_serde(ctx).into_token_stream2(),
+                            TraitInputTypes::$TraitVariant(ty) => Value::generate_value_of_type(ty, cx).map(Self::$TraitVariant),
                             )+
                         }
                     }
+
                     crate::values::impl_pointer_value_to_program! {'_}
                 }
+
+                ident_list! {
+                    [$({ $TraitVariant ValueInProgramSized })+]
+                    macro_bang { define_value_to_program! }
+                    prepend {
+                        $vis enum ValueMaybeFromInputOfTraitInputTypesToProgram
+                        from_input {
+                            __FromInput(ValueFromInputOfTraitInputTypesToProgram<$TraitName>)
+                        }
+                        Sized {}
+                    }
+                }
+
                 impl ValueSized for ValueMaybeFromInputOfTraitInputTypes {
                     type TypeSized = Self::Type;
-                    fn value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_> + IntoTokens {
+                    fn value_sized_to_program(&self, ctx: ProgramContext<'_, '_>) -> impl use<'_> + ValueInProgramSized {
                         match self {
-                            Self::__FromInput(val) => val.to_program(ctx).into_token_stream2(),
+                            Self::__FromInput(val) => ValueMaybeFromInputOfTraitInputTypesToProgram::__FromInput(val.to_program(ctx)),
                             $(
-                            Self::$TraitVariant(val) => val.value_to_program(ctx).into_token_stream2(),
+                            Self::$TraitVariant(val) => ValueMaybeFromInputOfTraitInputTypesToProgram::$TraitVariant(val.value_sized_to_program(ctx)),
                             )+
                         }
                     }
@@ -538,9 +863,9 @@ macro_rules! define {
                 impl Value for ValueNotFromInputOfTraitInputTypesNonGeneric {
                     type Type = TraitInputTypesNonGeneric;
                     fn ty(&self) -> Self::Type {
-                        match self {$(
+                        match self { $(
                             Self::$TraitVariant(val) => TraitInputTypesNonGeneric::$TraitVariant(val.ty()),
-                        )+}
+                        )+ }
                     }
 
                     fn arbitrary_value_of_type(ty: &<Self as Value>::Type, u: &mut ::arbitrary::Unstructured<'_>) -> ::arbitrary::Result<Self> {
@@ -551,10 +876,17 @@ macro_rules! define {
                             )+
                         }
                     }
-                    fn value_to_serde(&self, ctx: &mut ProgramContext) -> impl use<'_> + IntoTokens {
-                        match self {$(
-                            Self::$TraitVariant(val) => val.value_to_serde(ctx).into_token_stream2(),
-                        )+}
+
+                    fn generate_value_of_type(
+                        ty: &Self::Type,
+                        cx: &mut ::mutatis::Context,
+                    ) -> ::mutatis::Result<Self> {
+                        match ty {
+                            $(
+                            TraitInputTypesNonGeneric::$TraitVariant(ty) => Value::generate_value_of_type(ty, cx)
+                                .map(Self::$TraitVariant),
+                            )+
+                        }
                     }
 
                     crate::values::impl_pointer_value_to_program! {'_}
@@ -562,10 +894,8 @@ macro_rules! define {
 
                 impl ValueSized for ValueNotFromInputOfTraitInputTypesNonGeneric {
                     type TypeSized = Self::Type;
-                    fn value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_> + IntoTokens {
-                        match self {$(
-                            Self::$TraitVariant(val) => val.value_to_program(ctx).into_token_stream2(),
-                        )+}
+                    fn value_sized_to_program(&self, ctx: ProgramContext<'_, '_>) -> impl use<'_> + ValueInProgramSized {
+                        self.value_not_from_input_sized_to_program()
                     }
                 }
 
@@ -581,9 +911,15 @@ macro_rules! define {
 
                 impl ValueNotFromInputSized for ValueNotFromInputOfTraitInputTypesNonGeneric {
                     type TypeNonGenericSized = Self::TypeNonGeneric;
-                    fn value_not_from_input_to_into_tokens(&self) -> impl IntoTokens {
+                    fn value_not_from_input_sized_to_program(&self) -> impl ValueInProgramSized {
                         match self {$(
-                            Self::$TraitVariant(val) => val.value_not_from_input_to_into_tokens().into_token_stream2(),
+                            Self::$TraitVariant(val) => {
+                                let val = val.value_not_from_input_sized_to_program();
+                                let ty = val.ty().into_token_stream2();
+                                let expr = val.to_expr().into_token_stream2();
+                                let serde = val.to_serde_expr().into_token_stream2();
+                                ValueNotFromInputSizedToProgram { ty, expr, serde }
+                            },
                         )+}
                     }
                 }
@@ -706,6 +1042,65 @@ macro_rules! define {
                 }
             } { /* $TraitName is Sized */ }}
 
+            expand_if_else! {
+                [$($TraitNameForSized)?] // missing $TraitNameForSized means $TraitName is Sized
+                {
+                    ident_list! {
+                        [$({ $TraitVariant ValueInProgram })+]
+                        macro_bang { define_value_to_program! }
+                        prepend {
+                            $vis enum ValueMaybeFromInputOfTraitTypesToProgram
+                            from_input {
+                                __FromInput(ValueFromInputOfTraitMaybeSizedToProgram<$TraitName>)
+                            }
+                        }
+                    }
+                }
+                {
+                    ident_list! {
+                        [$({ $TraitVariant ValueInProgramSized })+]
+                        macro_bang { define_value_to_program! }
+                        prepend {
+                            $vis enum ValueMaybeFromInputOfTraitTypesToProgram
+                            from_input {
+                                __FromInput(ValueFromInputOfTraitToProgram<$TraitName>)
+                            }
+                            Sized {}
+                        }
+                    }
+                }
+            }
+
+            impl ValueMaybeFromInputOfTraitTypes {
+                fn impl_to_program(&self, ctx: ProgramContext<'_, '_>) ->
+                    expand_if_else! {
+                        [$($TraitNameForSized)?] // missing $TraitNameForSized means $TraitName is Sized
+                        {impl use<'_> + ValueInProgram}
+                        {impl use<'_> + ValueInProgramSized}
+                    }
+                {
+                    expand_if_else! {
+                        [$($TraitNameForSized)?] // missing $TraitNameForSized means $TraitName is Sized
+                        {match self {
+                            Self::__FromInput(this) => ValueMaybeFromInputOfTraitTypesToProgram::__FromInput(this.to_program(ctx)),
+                            $(
+                            Self::$TraitVariant(this) => ValueMaybeFromInputOfTraitTypesToProgram::$TraitVariant(
+                                this.value_to_program(ctx)
+                            ),
+                            )+
+                        }}
+                        {match self {
+                            Self::__FromInput(this) => ValueMaybeFromInputOfTraitTypesToProgram::__FromInput(this.to_program(ctx)),
+                            $(
+                            Self::$TraitVariant(this) => ValueMaybeFromInputOfTraitTypesToProgram::$TraitVariant(
+                                this.value_sized_to_program(ctx)
+                            ),
+                            )+
+                        }}
+                    }
+                }
+            }
+
             impl Value for ValueMaybeFromInputOfTraitTypes {
                 type Type = TraitTypes;
                 fn ty(&self) -> Self::Type {
@@ -733,46 +1128,27 @@ macro_rules! define {
                         )+
                     }
                 }
-                fn value_to_serde(&self, ctx: &mut ProgramContext) -> impl use<'_> + IntoTokens {
-                    match self {
-                        Self::__FromInput(val) => val.to_serde(ctx).into_token_stream2(),
+
+                fn generate_value_of_type(
+                    ty: &Self::Type,
+                    cx: &mut ::mutatis::Context,
+                ) -> ::mutatis::Result<Self> {
+                    match ty {
+                        TraitTypes::__Generic(ty) => Ok(Self::__FromInput(
+                            expand_if_else! {
+                                [$($TraitNameForSized)?] // missing $TraitNameForSized means $TraitName is Sized
+                                {ValueFromInputOfTraitMaybeSized::new(ty.clone())}
+                                {ValueFromInputOfTrait::new(ty.clone())}
+                            }
+                        )),
                         $(
-                        Self::$TraitVariant(val) => val.value_to_serde(ctx).into_token_stream2(),
+                        TraitTypes::$TraitVariant(ty) => Value::generate_value_of_type(ty, cx).map(Self::$TraitVariant),
                         )+
                     }
                 }
 
-                fn ref_value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_> + IntoTokens {
-                    match self {
-                        Self::__FromInput(val) => val.ref_value_to_program(ctx).into_token_stream2(),
-                        $(
-                        Self::$TraitVariant(val) => val.ref_value_to_program(ctx).into_token_stream2(),
-                        )+
-                    }
-                }
-                fn box_value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_> + IntoTokens {
-                    match self {
-                        Self::__FromInput(val) => val.box_value_to_program(ctx).into_token_stream2(),
-                        $(
-                        Self::$TraitVariant(val) => val.box_value_to_program(ctx).into_token_stream2(),
-                        )+
-                    }
-                }
-                fn rc_value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_> + IntoTokens {
-                    match self {
-                        Self::__FromInput(val) => val.rc_value_to_program(ctx).into_token_stream2(),
-                        $(
-                        Self::$TraitVariant(val) => val.rc_value_to_program(ctx).into_token_stream2(),
-                        )+
-                    }
-                }
-                fn arc_value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_> + IntoTokens {
-                    match self {
-                        Self::__FromInput(val) => val.arc_value_to_program(ctx).into_token_stream2(),
-                        $(
-                        Self::$TraitVariant(val) => val.arc_value_to_program(ctx).into_token_stream2(),
-                        )+
-                    }
+                fn value_to_program(&self, ctx: ProgramContext<'_, '_>) -> impl use<'_> + ValueInProgram {
+                    self.impl_to_program(ctx)
                 }
             }
 
@@ -817,32 +1193,36 @@ macro_rules! define {
                         )+
                     }
                 }
-                fn value_to_serde(&self, ctx: &mut ProgramContext) -> impl use<'_> + IntoTokens {
-                    match self {$(
-                        Self::$TraitVariant(val) => val.value_to_serde(ctx).into_token_stream2(),
-                    )+}
+
+                fn generate_value_of_type(
+                    ty: &Self::Type,
+                    cx: &mut ::mutatis::Context,
+                ) -> ::mutatis::Result<Self> {
+                    match ty {
+                        $(
+                        TraitTypesNonGeneric::$TraitVariant(ty) => Value::generate_value_of_type(ty, cx)
+                            .map(Self::$TraitVariant),
+                        )+
+                    }
                 }
 
-                fn ref_value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_> + IntoTokens {
-                    match self {$(
-                        Self::$TraitVariant(val) => val.ref_value_to_program(ctx).into_token_stream2(),
-                    )+}
+                fn value_to_program(&self, _: ProgramContext<'_, '_>) -> impl use<'_> + ValueInProgram {
+                    self.value_not_from_input_to_program()
                 }
-                fn box_value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_> + IntoTokens {
-                    match self {$(
-                        Self::$TraitVariant(val) => val.box_value_to_program(ctx).into_token_stream2(),
-                    )+}
+            }
+
+            expand_if_else! {
+                [$($TraitNameForSized)?] // missing $TraitNameForSized means $TraitName is Sized
+                {
+                    ident_list! {
+                        [$({ $TraitVariant ValueInProgram })+]
+                        macro_bang { define_value_to_program! }
+                        prepend {
+                            $vis enum ValueNotFromInputOfTraitTypesNonGenericToProgram
+                        }
+                    }
                 }
-                fn rc_value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_> + IntoTokens {
-                    match self {$(
-                        Self::$TraitVariant(val) => val.rc_value_to_program(ctx).into_token_stream2(),
-                    )+}
-                }
-                fn arc_value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_> + IntoTokens {
-                    match self {$(
-                        Self::$TraitVariant(val) => val.arc_value_to_program(ctx).into_token_stream2(),
-                    )+}
-                }
+                {}
             }
 
             impl ValueNotFromInput for ValueNotFromInputOfTraitTypesNonGeneric {
@@ -852,25 +1232,18 @@ macro_rules! define {
                         Self::$TraitVariant(val) => val.is_unreachable(),
                     )+}
                 }
-                fn ref_value_not_from_input_to_into_tokens(&self) -> impl IntoTokens {
-                    match self {$(
-                        Self::$TraitVariant(val) => val.ref_value_not_from_input_to_into_tokens().into_token_stream2(),
-                    )+}
-                }
-                fn box_value_not_from_input_to_into_tokens(&self) -> impl IntoTokens {
-                    match self {$(
-                        Self::$TraitVariant(val) => val.box_value_not_from_input_to_into_tokens().into_token_stream2(),
-                    )+}
-                }
-                fn rc_value_not_from_input_to_into_tokens(&self) -> impl IntoTokens {
-                    match self {$(
-                        Self::$TraitVariant(val) => val.rc_value_not_from_input_to_into_tokens().into_token_stream2(),
-                    )+}
-                }
-                fn arc_value_not_from_input_to_into_tokens(&self) -> impl IntoTokens {
-                    match self {$(
-                        Self::$TraitVariant(val) => val.arc_value_not_from_input_to_into_tokens().into_token_stream2(),
-                    )+}
+                fn value_not_from_input_to_program(&self) -> impl ValueInProgram {
+                    expand_if_else! {
+                        [$($TraitNameForSized)?] // missing $TraitNameForSized means $TraitName is Sized
+                        {
+                            match self {$(
+                                Self::$TraitVariant(val) => ValueNotFromInputOfTraitTypesNonGenericToProgram::$TraitVariant(val.value_not_from_input_to_program()),
+                            )+}
+                        }
+                        {
+                            self.value_not_from_input_sized_to_program()
+                        }
+                    }
                 }
             }
 
@@ -894,29 +1267,28 @@ macro_rules! define {
 
                 impl ValueSized for ValueMaybeFromInputOfTraitTypes {
                     type TypeSized = Self::Type;
-                    fn value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_> + IntoTokens {
-                        match self {
-                            Self::__FromInput(val) => val.to_program(ctx).into_token_stream2(),
-                            $(
-                            Self::$TraitVariant(val) => val.value_to_program(ctx).into_token_stream2(),
-                            )+
-                        }
+                    fn value_sized_to_program(&self, ctx: ProgramContext<'_, '_>) -> impl use<'_> + ValueInProgramSized {
+                        self.impl_to_program(ctx)
                     }
                 }
 
                 impl ValueSized for ValueNotFromInputOfTraitTypesNonGeneric {
                     type TypeSized = Self::Type;
-                    fn value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_> + IntoTokens {
-                        match self {$(
-                            Self::$TraitVariant(val) => val.value_to_program(ctx).into_token_stream2(),
-                        )+}
+                    fn value_sized_to_program(&self, _: ProgramContext<'_, '_>) -> impl use<'_> + ValueInProgramSized {
+                        self.value_not_from_input_sized_to_program()
                     }
                 }
                 impl ValueNotFromInputSized for ValueNotFromInputOfTraitTypesNonGeneric {
                     type TypeNonGenericSized = Self::TypeNonGeneric;
-                    fn value_not_from_input_to_into_tokens(&self) -> impl IntoTokens {
+                    fn value_not_from_input_sized_to_program(&self) -> impl ValueInProgramSized {
                         match self {$(
-                            Self::$TraitVariant(val) => val.value_not_from_input_to_into_tokens().into_token_stream2(),
+                            Self::$TraitVariant(val) => {
+                                let val = val.value_not_from_input_sized_to_program();
+                                let ty = val.ty().into_token_stream2();
+                                let expr = val.to_expr().into_token_stream2();
+                                let serde = val.to_serde_expr().into_token_stream2();
+                                ValueNotFromInputSizedToProgram { ty, expr, serde }
+                            },
                         )+}
                     }
                 }

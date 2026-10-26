@@ -1,13 +1,27 @@
 use arbitrary::Arbitrary;
-use typed_quote::{IntoTokens, quote};
+use mutatis::Generate;
+use typed_quote::{IntoTokens, ToTokens, quote};
 
 use crate::{
-    types::{Type, TypeNonGeneric, TypeNonGenericIntoTypeWithInto, TypeNonGenericSized, TypeSized},
-    values::{Value, ValueNotFromInput, ValueNotFromInputSized, ValueSized},
+    program::ProgramContext,
+    types::{
+        Type, TypeNonGeneric, TypeNonGenericIntoTypeWithInto, TypeNonGenericSized,
+        TypeNonGenericToProgram, TypeSized,
+    },
+    values::{
+        Value, ValueInProgramSized, ValueNotFromInput, ValueNotFromInputSized,
+        ValueNotFromInputSizedToProgram, ValueSized,
+    },
 };
 
 #[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate)]
 pub(crate) struct TypeOfBool;
+
+impl TypeOfBool {
+    fn to_ts(&self) -> impl IntoTokens + ToTokens {
+        quote!(bool)
+    }
+}
 
 impl Value for bool {
     type Type = TypeOfBool;
@@ -23,11 +37,8 @@ impl Value for bool {
         Self::arbitrary(u)
     }
 
-    fn value_to_serde(
-        &self,
-        ctx: &mut crate::program::ProgramContext,
-    ) -> impl use<'_> + IntoTokens {
-        self.value_to_program(ctx)
+    fn generate_value_of_type(ty: &Self::Type, cx: &mut mutatis::Context) -> mutatis::Result<Self> {
+        Self::DefaultMutate::default().generate(cx)
     }
 
     crate::values::impl_pointer_value_to_program! {'_}
@@ -35,11 +46,11 @@ impl Value for bool {
 
 impl ValueSized for bool {
     type TypeSized = Self::Type;
-    fn value_to_program(
+    fn value_sized_to_program(
         &self,
-        _: &mut crate::program::ProgramContext,
-    ) -> impl use<'_> + IntoTokens {
-        self.value_not_from_input_to_into_tokens()
+        _: ProgramContext<'_, '_>,
+    ) -> impl use<'_> + ValueInProgramSized {
+        self.value_not_from_input_sized_to_program()
     }
 }
 
@@ -52,12 +63,13 @@ impl ValueNotFromInput for bool {
 }
 impl ValueNotFromInputSized for bool {
     type TypeNonGenericSized = Self::TypeNonGeneric;
-    fn value_not_from_input_to_into_tokens(&self) -> impl IntoTokens {
-        if *self {
+    fn value_not_from_input_sized_to_program(&self) -> impl ValueInProgramSized {
+        let ts = if *self {
             quote!(true).as_ident()
         } else {
             quote!(false).as_ident()
-        }
+        };
+        ValueNotFromInputSizedToProgram::new(TypeOfBool.to_ts(), ts)
     }
 }
 
@@ -75,8 +87,10 @@ impl TypeNonGenericIntoTypeWithInto for TypeOfBool {}
 
 impl TypeNonGeneric for TypeOfBool {
     type ValueNotFromInput = bool;
-    fn type_non_generic_to_into_tokens(&self) -> impl IntoTokens {
-        quote!(bool)
+    fn type_non_generic_to_program(
+        &self,
+    ) -> impl crate::types::TypeInProgram<TypeNonGeneric = Self> {
+        TypeNonGenericToProgram(self, Self::to_ts)
     }
     type TopLevelInputTypeNonGeneric = Self::TopLevelInputType;
 }

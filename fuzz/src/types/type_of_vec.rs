@@ -4,30 +4,45 @@ use typed_quote::{IntoTokens, quote, tokens::IterTokens};
 use crate::{
     program::ProgramContext,
     types::{
-        Type, TypeNonGeneric, TypeNonGenericIntoType, TypeNonGenericSized, TypeSized,
-        impl_type_of_array::ValueOfArrayTopLevelNotFromInput,
+        Type, TypeInProgram, TypeNonGeneric, TypeNonGenericIntoType, TypeNonGenericSized,
+        TypeSized, array::ValueOfArrayTopLevelNotFromInput,
     },
     values::{
-        Value, ValueNotFromInput, ValueNotFromInputSized, ValueSized, ValueTopLevelMaybeFromInput,
-        impl_pointer_value_not_from_input_to_into_tokens, impl_pointer_value_to_program,
+        Value, ValueInProgram, ValueInProgramSized, ValueNotFromInput, ValueNotFromInputSized,
+        ValueSized, ValueTopLevelMaybeFromInput, impl_pointer_value_not_from_input_to_into_tokens,
+        impl_pointer_value_to_program,
     },
 };
 
 use super::TypeOfVec;
 
+pub(crate) struct TypeOfVecToProgram<T>(T);
+
+impl<T: TypeInProgram<TypeNonGeneric: TypeNonGenericSized>> TypeInProgram
+    for TypeOfVecToProgram<T>
+{
+    type TypeNonGeneric = TypeOfVec<T::TypeNonGeneric>;
+    fn to_ty(&self) -> impl IntoTokens {
+        let ty_item = self.0.to_ty();
+        quote!( Vec<#ty_item> )
+    }
+    fn generate_sample_inputs<'a, 'g>(
+        &'a self,
+        g: crate::program::GeneratingSampleInputs<'g>,
+    ) -> mutatis::Result<super::GeneratedGenericType<'a, 'g, Self::TypeNonGeneric>> {
+        self.0.generate_sample_inputs(g).map(|v| v.cast())
+    }
+}
+
 impl<T: TypeSized> Type for TypeOfVec<T> {
     type NonGeneric = TypeOfVec<T::NonGeneric>;
     type ValueMaybeFromInput = ValueTopLevelMaybeFromInput<ValueOfVec<T::ValueMaybeFromInput>>;
-    fn type_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, T> + IntoTokens {
+    fn type_to_program(
+        &self,
+        ctx: ProgramContext<'_, '_>,
+    ) -> impl use<'_, T> + TypeInProgram<TypeNonGeneric = Self::NonGeneric> {
         let ty_item = self.0.type_to_program(ctx);
-        quote!(Vec<#ty_item>)
-    }
-    fn get_concrete_type_in<'a>(
-        &'a self,
-        cts: &'a crate::program::ConcreteTypes,
-    ) -> std::borrow::Cow<'a, Self::NonGeneric> {
-        let ty_item = self.0.get_concrete_type_in(cts).into_owned();
-        std::borrow::Cow::Owned(TypeOfVec(ty_item))
+        TypeOfVecToProgram(ty_item)
     }
     impl_type_for_sized! {}
 }
@@ -39,9 +54,9 @@ impl<T: TypeSized> TypeSized for TypeOfVec<T> {
 impl<T: TypeNonGenericSized> TypeNonGeneric for TypeOfVec<T> {
     type ValueNotFromInput = ValueOfVec<T::ValueNotFromInput>;
 
-    fn type_non_generic_to_into_tokens(&self) -> impl IntoTokens {
-        let ty_item = self.0.type_non_generic_to_into_tokens();
-        quote!(Vec<#ty_item>)
+    fn type_non_generic_to_program(&self) -> impl TypeInProgram<TypeNonGeneric = Self> {
+        let ty_item = self.0.type_non_generic_to_program();
+        TypeOfVecToProgram(ty_item)
     }
     type TopLevelInputTypeNonGeneric = Self::TopLevelInputType;
 }
@@ -77,6 +92,62 @@ impl<V: ValueSized> From<ValueOfArrayTopLevelNotFromInput<V>> for ValueOfVec<V> 
     }
 }
 
+pub(crate) struct ValueOfVecToProgram<T, V> {
+    ty_item: T,
+    values: Vec<V>,
+}
+
+impl<T: TypeInProgram, V: ValueInProgramSized> ValueInProgram for ValueOfVecToProgram<T, V> {
+    fn ty(&self) -> impl IntoTokens {
+        let ty_item = self.ty_item.to_ty();
+        quote!( Vec<#ty_item> )
+    }
+    crate::values::impl_to_expr_of_pointer! {}
+
+    fn to_serde_expr(&self) -> impl IntoTokens {
+        if self.values.is_empty() {
+            quote!(Vec::<::serde_json::Value>::new()).into_token_stream2()
+        } else {
+            let values = IterTokens(self.values.iter().map(|v| {
+                let v = V::to_serde_expr(v);
+                quote!(#v ,)
+            }));
+            quote!(vec![#values]).into_token_stream2()
+        }
+    }
+
+    fn to_serde_json_value_expr(&self) -> impl IntoTokens {
+        let vec = self.to_serde_expr();
+        quote!( ::serde_json::Value::Array(#vec) )
+    }
+
+    fn generate_sample_inputs(
+        &self,
+        mut g: crate::program::GeneratingSampleInputs<'_>,
+    ) -> mutatis::Result<()> {
+        _ = self.ty_item.generate_sample_inputs(g.as_mut())?;
+        for v in &self.values {
+            () = v.generate_sample_inputs(g.as_mut())?;
+        }
+        Ok(())
+    }
+}
+
+impl<T: TypeInProgram, V: ValueInProgramSized> ValueInProgramSized for ValueOfVecToProgram<T, V> {
+    fn to_expr(&self) -> impl IntoTokens {
+        if self.values.is_empty() {
+            let ty_item = self.ty_item.to_ty();
+            quote!( Vec::<#ty_item>::new() ).into_token_stream2()
+        } else {
+            let values = IterTokens(self.values.iter().map(|v| {
+                let v = v.to_expr();
+                quote!(#v ,)
+            }));
+            quote!(vec![#values]).into_token_stream2()
+        }
+    }
+}
+
 impl<V: ValueSized> Value for ValueOfVec<V> {
     type Type = TypeOfVec<V::Type>;
 
@@ -101,22 +172,21 @@ impl<V: ValueSized> Value for ValueOfVec<V> {
         })
     }
 
-    fn value_to_serde(&self, ctx: &mut ProgramContext) -> impl use<'_, V> + IntoTokens {
-        if self.values.is_empty() {
-            quote!(Vec::<::serde_json::Value>::new()).into_token_stream2()
-        } else {
-            let values = IterTokens(self.values.iter().map(|v| {
-                let v = V::value_to_serde_json_value(v, ctx);
-                quote!(#v ,)
-            }))
-            .into_token_stream2();
-            quote!(vec![#values]).into_token_stream2()
-        }
-    }
-
-    fn value_to_serde_json_value(&self, ctx: &mut ProgramContext) -> impl use<'_, V> + IntoTokens {
-        let vec = self.value_to_serde(ctx);
-        quote!( ::serde_json::Value::Array(#vec) )
+    fn generate_value_of_type(
+        TypeOfVec(ty_item): &Self::Type,
+        cx: &mut mutatis::Context,
+    ) -> mutatis::Result<Self> {
+        Ok(Self {
+            ty_item: ty_item.clone(),
+            values: std::iter::from_fn(|| {
+                if cx.rng().gen_bool() {
+                    Some(V::generate_value_of_type(ty_item, cx))
+                } else {
+                    None
+                }
+            })
+            .collect::<mutatis::Result<Vec<_>>>()?,
+        })
     }
 
     impl_pointer_value_to_program! {'_, V}
@@ -124,27 +194,17 @@ impl<V: ValueSized> Value for ValueOfVec<V> {
 
 impl<V: ValueSized> ValueSized for ValueOfVec<V> {
     type TypeSized = Self::Type;
-    fn value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, V> + IntoTokens {
-        self.to_code(ctx, V::value_to_program)
-    }
-}
-
-impl<V: ValueSized> ValueOfVec<V> {
-    fn to_code<'a, TS: IntoTokens>(
-        &'a self,
-        ctx: &mut ProgramContext,
-        mut map_val: impl FnMut(&'a V, &mut ProgramContext) -> TS,
-    ) -> proc_macro2::TokenStream {
-        if self.values.is_empty() {
-            let ty_item = self.ty_item.type_to_program(ctx);
-            quote!(Vec::<#ty_item>::new()).into_token_stream2()
-        } else {
-            let values = IterTokens(self.values.iter().map(|v| {
-                let v = map_val(v, ctx);
-                quote!(#v ,)
-            }))
-            .into_token_stream2();
-            quote!(vec![#values]).into_token_stream2()
+    fn value_sized_to_program(
+        &self,
+        mut ctx: ProgramContext<'_, '_>,
+    ) -> impl use<'_, V> + ValueInProgramSized {
+        ValueOfVecToProgram {
+            ty_item: self.ty_item.type_to_program(ctx.as_mut()),
+            values: self
+                .values
+                .iter()
+                .map(|v| v.value_sized_to_program(ctx.as_mut()))
+                .collect(),
         }
     }
 }
@@ -159,16 +219,14 @@ impl<V: ValueNotFromInputSized> ValueNotFromInput for ValueOfVec<V> {
 }
 impl<V: ValueNotFromInputSized> ValueNotFromInputSized for ValueOfVec<V> {
     type TypeNonGenericSized = Self::TypeNonGeneric;
-    fn value_not_from_input_to_into_tokens(&self) -> impl IntoTokens {
-        if self.values.is_empty() {
-            let ty_item = self.ty_item.type_non_generic_to_into_tokens();
-            quote!(Vec::<#ty_item>::new()).into_token_stream2()
-        } else {
-            let values = IterTokens(self.values.iter().map(|v| {
-                let v = v.value_not_from_input_to_into_tokens();
-                quote!(#v ,)
-            }));
-            quote!(vec![#values]).into_token_stream2()
+    fn value_not_from_input_sized_to_program(&self) -> impl ValueInProgramSized {
+        ValueOfVecToProgram {
+            ty_item: self.ty_item.type_non_generic_to_program(),
+            values: self
+                .values
+                .iter()
+                .map(|v| v.value_not_from_input_sized_to_program())
+                .collect(),
         }
     }
 }

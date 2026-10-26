@@ -1,11 +1,14 @@
 use typed_quote::{IntoTokens, quote};
 
 use crate::{
-    types::{Type, TypeNonGeneric, TypeNonGenericIntoType, TypeNonGenericSized, TypeSized},
+    types::{
+        Type, TypeInProgram, TypeNonGeneric, TypeNonGenericIntoType, TypeNonGenericSized, TypeSized,
+    },
     utils::impl_many,
     values::{
-        Value, ValueNotFromInput, ValueNotFromInputSized, ValueSized, ValueTopLevelMaybeFromInput,
-        impl_pointer_value_not_from_input_to_into_tokens, impl_pointer_value_to_program,
+        Value, ValueInProgram, ValueInProgramSized, ValueNotFromInput, ValueNotFromInputSized,
+        ValueSized, ValueTopLevelMaybeFromInput, impl_pointer_value_not_from_input_to_into_tokens,
+        impl_pointer_value_to_program,
     },
 };
 
@@ -31,27 +34,41 @@ impl_many!({
         }
     }
 
+    pub(crate) struct ChainTypeToProgram<T>(T, T);
+
+    impl<T: TypeInProgram<TypeNonGeneric: TypeNonGenericSized>> TypeInProgram
+        for ChainTypeToProgram<T>
+    {
+        type TypeNonGeneric = CHAIN<T::TypeNonGeneric>;
+        fn to_ty(&self) -> impl IntoTokens {
+            let p = type_path();
+            let Self(a, b) = self;
+            let a = a.to_ty();
+            let b = b.to_ty();
+            quote!(#p<#a, #b>)
+        }
+        fn generate_sample_inputs<'a, 'g>(
+            &'a self,
+            mut g: crate::program::GeneratingSampleInputs<'g>,
+        ) -> mutatis::Result<super::GeneratedGenericType<'a, 'g, Self::TypeNonGeneric>> {
+            let Self(a, b) = self;
+            let a = a.generate_sample_inputs(g.as_mut())?.into_owned();
+            let b = b.generate_sample_inputs(g.as_mut())?.into_owned();
+            Ok(CHAIN(a, b).into())
+        }
+    }
+
     impl<T: TypeSized> Type for CHAIN<T> {
         type NonGeneric = CHAIN<T::NonGeneric>;
         type ValueMaybeFromInput = ValueTopLevelMaybeFromInput<CHAIN<T::ValueMaybeFromInput>>;
         fn type_to_program(
             &self,
-            ctx: &mut crate::program::ProgramContext,
-        ) -> impl use<'_, T> + IntoTokens {
-            let p = type_path();
-            let Self(a, b) = self;
-            let a = a.type_to_program(ctx);
-            let b = b.type_to_program(ctx);
-            quote!(#p<#a, #b>)
-        }
-        fn get_concrete_type_in<'a>(
-            &'a self,
-            cts: &'a crate::program::ConcreteTypes,
-        ) -> std::borrow::Cow<'a, Self::NonGeneric> {
-            let Self(a, b) = self;
-            let a = a.get_concrete_type_in(cts).into_owned();
-            let b = b.get_concrete_type_in(cts).into_owned();
-            std::borrow::Cow::Owned(CHAIN(a, b))
+            mut ctx: crate::program::ProgramContext<'_, '_>,
+        ) -> impl use<'_, T> + TypeInProgram<TypeNonGeneric = Self::NonGeneric> {
+            ChainTypeToProgram(
+                self.0.type_to_program(ctx.as_mut()),
+                self.1.type_to_program(ctx.as_mut()),
+            )
         }
         impl_type_for_sized! {}
     }
@@ -64,12 +81,11 @@ impl_many!({
     impl<T: TypeNonGenericSized> TypeNonGeneric for CHAIN<T> {
         type ValueNotFromInput = CHAIN<T::ValueNotFromInput>;
 
-        fn type_non_generic_to_into_tokens(&self) -> impl IntoTokens {
-            let p = type_path();
-            let Self(a, b) = self;
-            let a = a.type_non_generic_to_into_tokens();
-            let b = b.type_non_generic_to_into_tokens();
-            quote!(#p<#a, #b>)
+        fn type_non_generic_to_program(&self) -> impl TypeInProgram<TypeNonGeneric = Self> {
+            ChainTypeToProgram(
+                self.0.type_non_generic_to_program(),
+                self.1.type_non_generic_to_program(),
+            )
         }
         type TopLevelInputTypeNonGeneric = Self::TopLevelInputType;
     }
@@ -84,6 +100,44 @@ impl_many!({
                 self.0.type_non_generic_into_type(),
                 self.1.type_non_generic_into_type(),
             )
+        }
+    }
+
+    pub(crate) struct ChainValueToProgram<T>(T, T);
+
+    impl<T: ValueInProgramSized> ValueInProgram for ChainValueToProgram<T> {
+        fn ty(&self) -> impl IntoTokens {
+            let p = type_path();
+            let Self(a, b) = self;
+            let a = a.ty();
+            let b = b.ty();
+            quote!(#p<#a, #b>)
+        }
+        crate::values::impl_to_expr_of_pointer! {}
+        fn to_serde_expr(&self) -> impl IntoTokens {
+            let p = type_path();
+            let Self(a, b) = self;
+            let a = a.to_serde_expr();
+            let b = b.to_serde_expr();
+            quote!( #p(#a, #b) )
+        }
+        fn generate_sample_inputs(
+            &self,
+            mut g: crate::program::GeneratingSampleInputs<'_>,
+        ) -> mutatis::Result<()> {
+            () = self.0.generate_sample_inputs(g.as_mut())?;
+            () = self.1.generate_sample_inputs(g.as_mut())?;
+            Ok(())
+        }
+    }
+
+    impl<T: ValueInProgramSized> ValueInProgramSized for ChainValueToProgram<T> {
+        fn to_expr(&self) -> impl IntoTokens {
+            let p = type_path();
+            let Self(a, b) = self;
+            let a = a.to_expr();
+            let b = b.to_expr();
+            quote!( #p(#a, #b) )
         }
     }
 
@@ -106,15 +160,13 @@ impl_many!({
             Ok(CHAIN(a, b))
         }
 
-        fn value_to_serde(
-            &self,
-            ctx: &mut crate::program::ProgramContext,
-        ) -> impl use<'_, V> + IntoTokens {
-            let p = type_path();
-            let Self(a, b) = self;
-            let a = a.value_to_serde(ctx);
-            let b = b.value_to_serde(ctx);
-            quote!( #p(#a, #b) )
+        fn generate_value_of_type(
+            CHAIN(a, b): &Self::Type,
+            cx: &mut mutatis::Context,
+        ) -> mutatis::Result<Self> {
+            let a = V::generate_value_of_type(a, cx)?;
+            let b = V::generate_value_of_type(b, cx)?;
+            Ok(CHAIN(a, b))
         }
 
         impl_pointer_value_to_program! {'_, V}
@@ -122,15 +174,14 @@ impl_many!({
 
     impl<V: ValueSized> ValueSized for CHAIN<V> {
         type TypeSized = Self::Type;
-        fn value_to_program(
+        fn value_sized_to_program(
             &self,
-            ctx: &mut crate::program::ProgramContext,
-        ) -> impl use<'_, V> + IntoTokens {
-            let p = type_path();
-            let Self(a, b) = self;
-            let a = a.value_to_program(ctx);
-            let b = b.value_to_program(ctx);
-            quote!( #p(#a, #b) )
+            mut ctx: crate::program::ProgramContext<'_, '_>,
+        ) -> impl use<'_, V> + ValueInProgramSized {
+            ChainValueToProgram(
+                self.0.value_sized_to_program(ctx.as_mut()),
+                self.1.value_sized_to_program(ctx.as_mut()),
+            )
         }
     }
 
@@ -144,12 +195,11 @@ impl_many!({
 
     impl<V: ValueNotFromInputSized> ValueNotFromInputSized for CHAIN<V> {
         type TypeNonGenericSized = Self::TypeNonGeneric;
-        fn value_not_from_input_to_into_tokens(&self) -> impl IntoTokens {
-            let p = type_path();
-            let Self(a, b) = self;
-            let a = a.value_not_from_input_to_into_tokens();
-            let b = b.value_not_from_input_to_into_tokens();
-            quote!( #p(#a, #b) )
+        fn value_not_from_input_sized_to_program(&self) -> impl ValueInProgramSized {
+            ChainValueToProgram(
+                self.0.value_not_from_input_sized_to_program(),
+                self.1.value_not_from_input_sized_to_program(),
+            )
         }
     }
 });

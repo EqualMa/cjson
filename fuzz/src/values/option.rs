@@ -1,15 +1,21 @@
 use std::borrow::Cow;
 
-use proc_macro2::TokenStream;
 use typed_quote::{IntoTokens, quote};
 
 use crate::{
     program::ProgramContext,
-    types::{Type, TypeNonGeneric, TypeOfOption},
-    values::{Value, ValueNotFromInput, ValueNotFromInputSized, ValueSized},
+    types::{DynTokens, Type, TypeInProgram, TypeNonGeneric, TypeOfOption, WrapInnerType as _},
+    values::{
+        Value, ValueInProgram, ValueInProgramSized, ValueNotFromInput, ValueNotFromInputSized,
+        ValueSized,
+    },
 };
 
 use super::ValueOfOption;
+
+impl TypeOfOption<()> {
+    pub(crate) const WRAP_INNER_TYPE: DynTokens = &quote!(Option);
+}
 
 impl<V: ValueSized> ValueOfOption<V> {
     fn ty_some(&self) -> Cow<'_, V::Type> {
@@ -18,20 +24,57 @@ impl<V: ValueSized> ValueOfOption<V> {
             ValueOfOption::None { ty_some } => Cow::Borrowed(ty_some),
         }
     }
+}
 
-    fn to_code<'a, T: IntoTokens>(
-        &'a self,
-        ctx: &mut ProgramContext,
-        map_val: impl FnOnce(&'a V, &mut ProgramContext) -> T,
-    ) -> TokenStream {
+pub(crate) enum ValueOfOptionToProgram<T, V> {
+    None { ty_some: T },
+    Some(V),
+}
+
+impl<T: TypeInProgram, V: ValueInProgramSized> ValueInProgram for ValueOfOptionToProgram<T, V> {
+    fn ty(&self) -> impl IntoTokens {
+        let ty_inner = match self {
+            Self::None { ty_some } => typed_quote::Either::A(ty_some.to_ty()),
+            Self::Some(value) => typed_quote::Either::B(value.ty()),
+        };
+        TypeOfOption::WRAP_INNER_TYPE.wrap_inner_type(ty_inner)
+    }
+    impl_to_expr_of_pointer! {}
+
+    fn to_serde_expr(&self) -> impl IntoTokens {
         match self {
-            ValueOfOption::Some(val) => {
-                let val = map_val(val, ctx);
-                quote!( Some(#val) ).into_token_stream2()
+            ValueOfOptionToProgram::None { .. } => {
+                quote!(::cjson::values::Null).into_token_stream2()
             }
-            ValueOfOption::None { ty_some } => {
-                let ty_some = ty_some.type_to_program(ctx);
+            ValueOfOptionToProgram::Some(val) => val.to_serde_expr().into_token_stream2(),
+        }
+    }
+
+    fn generate_sample_inputs(
+        &self,
+        g: crate::program::GeneratingSampleInputs<'_>,
+    ) -> mutatis::Result<()> {
+        match self {
+            ValueOfOptionToProgram::None { ty_some } => {
+                ty_some.generate_sample_inputs(g).map(|_| ())
+            }
+            ValueOfOptionToProgram::Some(val) => val.generate_sample_inputs(g),
+        }
+    }
+}
+
+impl<T: TypeInProgram, V: ValueInProgramSized> ValueInProgramSized
+    for ValueOfOptionToProgram<T, V>
+{
+    fn to_expr(&self) -> impl IntoTokens {
+        match self {
+            Self::None { ty_some } => {
+                let ty_some = ty_some.to_ty();
                 quote!( None::<#ty_some> ).into_token_stream2()
+            }
+            Self::Some(val) => {
+                let val = val.to_expr();
+                quote!( Some(#val) ).into_token_stream2()
             }
         }
     }
@@ -57,8 +100,17 @@ impl<V: ValueSized> Value for ValueOfOption<V> {
         })
     }
 
-    fn value_to_serde(&self, ctx: &mut ProgramContext) -> impl use<'_, V> + IntoTokens {
-        self.to_code(ctx, V::value_to_serde)
+    fn generate_value_of_type(
+        TypeOfOption(ty_some): &Self::Type,
+        cx: &mut mutatis::Context,
+    ) -> mutatis::Result<Self> {
+        Ok(if cx.rng().gen_bool() {
+            Self::Some(V::generate_value_of_type(ty_some, cx)?)
+        } else {
+            Self::None {
+                ty_some: ty_some.clone(),
+            }
+        })
     }
 
     impl_pointer_value_to_program! {'_, V}
@@ -66,8 +118,16 @@ impl<V: ValueSized> Value for ValueOfOption<V> {
 
 impl<V: ValueSized> ValueSized for ValueOfOption<V> {
     type TypeSized = Self::Type;
-    fn value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, V> + IntoTokens {
-        self.to_code(ctx, V::value_to_program)
+    fn value_sized_to_program(
+        &self,
+        ctx: ProgramContext<'_, '_>,
+    ) -> impl use<'_, V> + ValueInProgramSized {
+        match self {
+            ValueOfOption::Some(v) => ValueOfOptionToProgram::Some(v.value_sized_to_program(ctx)),
+            ValueOfOption::None { ty_some } => ValueOfOptionToProgram::None {
+                ty_some: ty_some.type_to_program(ctx),
+            },
+        }
     }
 }
 
@@ -85,16 +145,14 @@ impl<V: ValueNotFromInputSized> ValueNotFromInput for ValueOfOption<V> {
 
 impl<V: ValueNotFromInputSized> ValueNotFromInputSized for ValueOfOption<V> {
     type TypeNonGenericSized = Self::TypeNonGeneric;
-    fn value_not_from_input_to_into_tokens(&self) -> impl IntoTokens {
+    fn value_not_from_input_sized_to_program(&self) -> impl ValueInProgramSized {
         match self {
-            ValueOfOption::Some(val) => {
-                let val = val.value_not_from_input_to_into_tokens();
-                quote!( Some(#val) ).into_token_stream2()
+            ValueOfOption::Some(v) => {
+                ValueOfOptionToProgram::Some(v.value_not_from_input_sized_to_program())
             }
-            ValueOfOption::None { ty_some } => {
-                let ty_some = ty_some.type_non_generic_to_into_tokens();
-                quote!( None::<#ty_some> ).into_token_stream2()
-            }
+            ValueOfOption::None { ty_some } => ValueOfOptionToProgram::None {
+                ty_some: ty_some.type_non_generic_to_program(),
+            },
         }
     }
 }

@@ -1,13 +1,14 @@
 use arbitrary::Arbitrary;
 use mutatis::Mutate;
 use proc_macro2::TokenStream;
-use typed_quote::{IntoTokens, quote, tokens::IterTokens};
+use typed_quote::{IntoTokens, ToTokens, quote, tokens::IterTokens};
 
 use crate::{
-    program::ProgramContext,
+    macros::maybe_with_trailing_punct::MaybeWithTrailingToProgram,
+    program::{GeneratingSampleInputs, ProgramContext},
     traits::{self, Trait},
     types::Type,
-    values::{JsonNumber, Value, ValueSized as _},
+    values::{JsonNumber, Value, ValueInProgram, ValueInProgramSized, ValueSized as _},
 };
 
 use self::maybe_with_trailing_punct::{MaybeWithTrailingComma, MaybeWithTrailingSemicolon};
@@ -18,8 +19,124 @@ trait ToTokenStream2 {
     fn to_token_stream2(&self) -> TokenStream;
 }
 
+pub(crate) trait AnythingInProgram {
+    fn to_tokens(&self) -> impl IntoTokens;
+    fn to_serde(&self) -> impl IntoTokens;
+    fn to_serde_json_value(&self) -> impl IntoTokens {
+        let val_ser = self.to_serde();
+        quote!( ::serde_json::to_value(&(#val_ser)).unwrap() )
+    }
+
+    fn generate_sample_inputs(&self, g: GeneratingSampleInputs<'_>) -> ::mutatis::Result<()>;
+}
+
+impl<T: ?Sized + AnythingInProgram> AnythingInProgram for Box<T> {
+    fn to_tokens(&self) -> impl IntoTokens {
+        T::to_tokens(self)
+    }
+
+    fn to_serde(&self) -> impl IntoTokens {
+        T::to_serde(self)
+    }
+
+    fn to_serde_json_value(&self) -> impl IntoTokens {
+        T::to_serde_json_value(self)
+    }
+
+    fn generate_sample_inputs(&self, g: GeneratingSampleInputs<'_>) -> mutatis::Result<()> {
+        T::generate_sample_inputs(self, g)
+    }
+}
+
+impl<T: ?Sized + ErasedAnythingInProgram> AnythingInProgram for ValueOfErasedAnythingInProgram<T> {
+    fn to_tokens(&self) -> impl IntoTokens {
+        T::erased_to_tokens(&self.0)
+    }
+
+    fn to_serde(&self) -> impl IntoTokens {
+        T::erased_to_serde(&self.0)
+    }
+
+    fn to_serde_json_value(&self) -> impl IntoTokens {
+        T::erased_to_serde_json_value(&self.0)
+    }
+
+    fn generate_sample_inputs(&self, g: GeneratingSampleInputs<'_>) -> mutatis::Result<()> {
+        T::erased_generate_sample_inputs(&self.0, g)
+    }
+}
+
+pub(crate) trait ErasedAnythingInProgram {
+    fn erased_to_tokens(&self) -> TokenStream;
+    fn erased_to_serde(&self) -> TokenStream;
+    fn erased_to_serde_json_value(&self) -> TokenStream;
+    fn erased_generate_sample_inputs(&self, g: GeneratingSampleInputs<'_>) -> mutatis::Result<()>;
+
+    fn box_erased<'a>(self) -> Box<ValueOfErasedAnythingInProgram<dyn 'a + ErasedAnythingInProgram>>
+    where
+        Self: Sized + 'a,
+    {
+        Box::new(ValueOfErasedAnythingInProgram(self)) as _
+    }
+}
+
+impl<T: AnythingInProgram> ErasedAnythingInProgram for T {
+    fn erased_to_tokens(&self) -> TokenStream {
+        T::to_tokens(self).into_token_stream2()
+    }
+
+    fn erased_to_serde(&self) -> TokenStream {
+        T::to_serde(self).into_token_stream2()
+    }
+
+    fn erased_to_serde_json_value(&self) -> TokenStream {
+        T::to_serde_json_value(self).into_token_stream2()
+    }
+
+    fn erased_generate_sample_inputs(&self, g: GeneratingSampleInputs<'_>) -> mutatis::Result<()> {
+        T::generate_sample_inputs(self, g)
+    }
+}
+
+pub(crate) struct ValueOfErasedAnythingInProgram<T: ?Sized + ErasedAnythingInProgram>(pub T);
+
+pub(crate) struct VerbatimInProgram<T: ?Sized + ToTokens>(pub T);
+
+impl<T: ?Sized + ToTokens> AnythingInProgram for VerbatimInProgram<T> {
+    fn to_tokens(&self) -> impl IntoTokens {
+        &self.0
+    }
+
+    fn to_serde(&self) -> impl IntoTokens {
+        &self.0
+    }
+
+    fn generate_sample_inputs(&self, _: GeneratingSampleInputs<'_>) -> mutatis::Result<()> {
+        Ok(())
+    }
+}
+
+pub(crate) struct InProgram<TS: ToTokens, TSerde: ?Sized + ToTokens> {
+    ts: TS,
+    serde: TSerde,
+}
+
+impl<TS: ToTokens, TSerde: ?Sized + ToTokens> AnythingInProgram for InProgram<TS, TSerde> {
+    fn to_tokens(&self) -> impl IntoTokens {
+        &self.ts
+    }
+
+    fn to_serde(&self) -> impl IntoTokens {
+        &self.serde
+    }
+
+    fn generate_sample_inputs(&self, _: GeneratingSampleInputs<'_>) -> mutatis::Result<()> {
+        Ok(())
+    }
+}
+
 pub(crate) trait ToProgram {
-    fn to_program(&self, ctx: &mut ProgramContext) -> impl use<'_, Self> + IntoTokens;
+    fn to_program(&self, ctx: ProgramContext<'_, '_>) -> impl use<'_, Self> + AnythingInProgram;
 }
 
 #[derive(Debug, Arbitrary, Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
@@ -28,17 +145,8 @@ pub(crate) struct JsonWriteSource {
 }
 
 impl ToProgram for JsonWriteSource {
-    fn to_program(&self, ctx: &mut ProgramContext) -> impl use<'_> + IntoTokens {
+    fn to_program(&self, ctx: ProgramContext<'_, '_>) -> impl use<'_> + AnythingInProgram {
         self.json.to_program(ctx)
-    }
-}
-
-impl JsonWriteSource {
-    pub(crate) fn to_serde_json_value(
-        &self,
-        ctx: &mut ProgramContext,
-    ) -> impl use<'_> + IntoTokens {
-        self.json.to_serde_json_value(ctx)
     }
 }
 
@@ -46,36 +154,20 @@ impl JsonWriteSource {
 pub(crate) struct MacroJson(MacroJsonInner);
 
 impl ToProgram for MacroJson {
-    fn to_program(&self, ctx: &mut ProgramContext) -> impl use<'_> + IntoTokens {
+    fn to_program(&self, ctx: ProgramContext) -> impl use<'_> + AnythingInProgram {
         match &self.0 {
-            MacroJsonInner::Literal(literal) => literal.to_token_stream2(),
-            MacroJsonInner::WellKnownIdent(well_known_ident) => well_known_ident.to_token_stream2(),
-            MacroJsonInner::Array(arr) => arr.to_program(ctx).into_token_stream2(),
-            MacroJsonInner::Object(obj) => obj.to_program(ctx).into_token_stream2(),
+            MacroJsonInner::Literal(literal) => {
+                VerbatimInProgram(literal.to_token_stream2()).box_erased()
+            }
+            MacroJsonInner::WellKnownIdent(well_known_ident) => {
+                well_known_ident.to_program().box_erased()
+            }
+            MacroJsonInner::Array(arr) => arr.to_program(ctx).box_erased(),
+            MacroJsonInner::Object(obj) => obj.to_program(ctx).box_erased(),
             MacroJsonInner::RuntimeValue(runtime_value) => {
-                runtime_value.to_program(ctx).into_token_stream2()
+                runtime_value.to_program(ctx).box_erased()
             }
         }
-    }
-}
-
-impl MacroJson {
-    fn to_serde_json_value(&self, ctx: &mut ProgramContext) -> impl use<'_> + IntoTokens {
-        let val_ser = match &self.0 {
-            MacroJsonInner::Literal(this) => this.to_token_stream2(),
-            MacroJsonInner::WellKnownIdent(this) => this.to_serde().into_token_stream2(),
-            MacroJsonInner::Array(this) => {
-                return this.to_serde_json_value(ctx).into_token_stream2();
-            }
-            MacroJsonInner::Object(this) => {
-                return this.to_serde_json_value(ctx).into_token_stream2();
-            }
-            MacroJsonInner::RuntimeValue(this) => {
-                return this.to_serde_json_value(ctx).into_token_stream2();
-            }
-        };
-
-        quote!( ::serde_json::to_value(&(#val_ser)).unwrap() ).into_token_stream2()
     }
 }
 
@@ -93,24 +185,26 @@ pub(crate) enum MacroJsonInner {
 #[derive(Debug, Arbitrary, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
 pub(crate) struct MacroJsonArray(MaybeWithTrailingComma<MacroJsonArraySegment>);
 
-impl ToProgram for MacroJsonArray {
-    fn to_program(&self, ctx: &mut ProgramContext) -> impl use<'_> + IntoTokens {
-        let ts = self.0.to_program(ctx);
-        quote!( [#ts] ).into_token_stream2()
-    }
-}
+pub(crate) struct MacroJsonArrayToProgram<'a, TP: AnythingInProgram, P: ToTokens>(
+    MaybeWithTrailingToProgram<'a, MacroJsonArraySegment, TP, P>,
+);
 
-impl MacroJsonArray {
-    fn to_serde(&self, ctx: &mut ProgramContext) -> impl use<'_> + IntoTokens {
-        let segments = self.0.items();
+impl<TP: AnythingInProgram, P: ToTokens> AnythingInProgram for MacroJsonArrayToProgram<'_, TP, P> {
+    fn to_tokens(&self) -> impl IntoTokens {
+        let ts = self.0.to_tokens();
+        quote!( [#ts] )
+    }
+
+    fn to_serde(&self) -> impl IntoTokens {
+        let segments = &self.0.segments;
 
         if segments.is_empty() {
             return quote!(Vec::<::serde_json::Value>::new()).into_token_stream2();
         }
 
-        let ts = IterTokens(segments.iter().map(|seg| match seg {
+        let ts = IterTokens(segments.iter().map(|(seg, seg_in_program)| match seg {
             MacroJsonArraySegment::Expand(arr) => {
-                let arr = arr.to_serde(ctx);
+                let arr = seg_in_program.to_serde();
                 quote!(
                     // We know #arr is of type Vec<serde_json::Value>
                     arr.extend(#arr);
@@ -118,7 +212,7 @@ impl MacroJsonArray {
                 .into_token_stream2()
             }
             MacroJsonArraySegment::Item(val) => {
-                let val = val.to_serde_json_value(ctx);
+                let val = seg_in_program.to_serde_json_value();
                 quote!(
                     arr.push(#val);
                 )
@@ -133,9 +227,19 @@ impl MacroJsonArray {
         .into_token_stream2()
     }
 
-    fn to_serde_json_value(&self, ctx: &mut ProgramContext) -> impl use<'_> + IntoTokens {
-        let vec = self.to_serde(ctx);
+    fn to_serde_json_value(&self) -> impl IntoTokens {
+        let vec = self.to_serde();
         quote!( ::serde_json::Value::Array(#vec) )
+    }
+
+    fn generate_sample_inputs(&self, g: GeneratingSampleInputs<'_>) -> mutatis::Result<()> {
+        self.0.generate_sample_inputs(g)
+    }
+}
+
+impl ToProgram for MacroJsonArray {
+    fn to_program(&self, ctx: ProgramContext<'_, '_>) -> impl use<'_> + AnythingInProgram {
+        MacroJsonArrayToProgram(self.0.to_program(ctx))
     }
 }
 
@@ -145,14 +249,51 @@ enum MacroJsonArraySegment {
     Item(MacroJson),
 }
 
-impl ToProgram for MacroJsonArraySegment {
-    fn to_program(&self, ctx: &mut ProgramContext) -> impl use<'_> + IntoTokens {
+enum MacroJsonArraySegmentToProgram<E, I> {
+    Expand(E),
+    Item(I),
+}
+
+impl<E: AnythingInProgram, I: AnythingInProgram> AnythingInProgram
+    for MacroJsonArraySegmentToProgram<E, I>
+{
+    fn to_tokens(&self) -> impl IntoTokens {
         match self {
-            MacroJsonArraySegment::Expand(arr) => {
-                let arr = arr.to_program(ctx);
+            Self::Expand(this) => {
+                let arr = this.to_tokens();
                 quote!(.. #arr).into_token_stream2()
             }
-            MacroJsonArraySegment::Item(item) => item.to_program(ctx).into_token_stream2(),
+            Self::Item(this) => this.to_tokens().into_token_stream2(),
+        }
+    }
+
+    fn to_serde(&self) -> impl IntoTokens {
+        match self {
+            Self::Expand(this) => this.to_serde().into_token_stream2(),
+            Self::Item(this) => this.to_serde().into_token_stream2(),
+        }
+    }
+
+    fn to_serde_json_value(&self) -> impl IntoTokens {
+        match self {
+            Self::Expand(this) => this.to_serde_json_value().into_token_stream2(),
+            Self::Item(this) => this.to_serde_json_value().into_token_stream2(),
+        }
+    }
+
+    fn generate_sample_inputs(&self, g: GeneratingSampleInputs<'_>) -> mutatis::Result<()> {
+        match self {
+            Self::Expand(this) => this.generate_sample_inputs(g),
+            Self::Item(this) => this.generate_sample_inputs(g),
+        }
+    }
+}
+
+impl ToProgram for MacroJsonArraySegment {
+    fn to_program(&self, ctx: ProgramContext<'_, '_>) -> impl use<'_> + AnythingInProgram {
+        match self {
+            Self::Expand(this) => MacroJsonArraySegmentToProgram::Expand(this.to_program(ctx)),
+            Self::Item(this) => MacroJsonArraySegmentToProgram::Item(this.to_program(ctx)),
         }
     }
 }
@@ -160,34 +301,37 @@ impl ToProgram for MacroJsonArraySegment {
 #[derive(Debug, Arbitrary, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
 pub(crate) struct MacroJsonObject(MaybeWithTrailingSemicolon<MacroJsonObjectSegment>);
 
-impl ToProgram for MacroJsonObject {
-    fn to_program(&self, ctx: &mut ProgramContext) -> impl use<'_> + IntoTokens {
-        let ts = self.0.to_program(ctx);
-        quote!( {#ts} ).into_token_stream2()
-    }
-}
+pub(crate) struct MacroJsonObjectToProgram<'a, TP: AnythingInProgram, P: ToTokens>(
+    MaybeWithTrailingToProgram<'a, MacroJsonObjectSegment, TP, P>,
+);
 
-impl MacroJsonObject {
-    fn to_serde(&self, ctx: &mut ProgramContext) -> impl use<'_> + IntoTokens {
-        let segments = self.0.items();
+impl<'a, TP: AnythingInProgram, P: ToTokens> AnythingInProgram
+    for MacroJsonObjectToProgram<'a, TP, P>
+{
+    fn to_tokens(&self) -> impl IntoTokens {
+        let ts = self.0.to_tokens();
+        quote!( {#ts} )
+    }
+
+    fn to_serde(&self) -> impl IntoTokens {
+        let segments = &self.0.segments;
         if segments.is_empty() {
             return quote!(::serde_json::Map::new()).into_token_stream2();
         }
-        let ts = IterTokens(segments.iter().map(|seg| match seg {
-            MacroJsonObjectSegment::Expand(obj) => {
-                let obj = obj.to_serde(ctx);
+        let ts = IterTokens(segments.iter().map(|(seg, seg_in_program)| match seg {
+            MacroJsonObjectSegment::Expand(..) => {
+                let obj = seg_in_program.to_serde();
                 quote!(
                     // We know #obj is of type serde_json::Map
                     obj.extend(#obj);
                 )
                 .into_token_stream2()
             }
-            MacroJsonObjectSegment::Kv(MacroJsonObjectKv { key, value }) => {
-                let key = key.to_serde(ctx);
-                let value = value.to_serde_json_value(ctx);
+            MacroJsonObjectSegment::Kv(MacroJsonObjectKv { .. }) => {
+                let kv = seg_in_program.to_serde();
                 quote!({
-                    let key = #key;
-                    let value = #value;
+                    // We know #kv is of type (impl Serialize, serde_json::Value)
+                    let (key, value) = #kv;
 
                     let key = ::serde_json::to_value(key);
                     let Ok(::serde_json::Value::String(key)) = key else {
@@ -207,9 +351,19 @@ impl MacroJsonObject {
         .into_token_stream2()
     }
 
-    fn to_serde_json_value(&self, ctx: &mut ProgramContext) -> impl use<'_> + IntoTokens {
-        let obj = self.to_serde(ctx);
+    fn to_serde_json_value(&self) -> impl IntoTokens {
+        let obj = self.to_serde();
         quote!( ::serde_json::Value::Object(#obj) )
+    }
+
+    fn generate_sample_inputs(&self, g: GeneratingSampleInputs<'_>) -> mutatis::Result<()> {
+        self.0.generate_sample_inputs(g)
+    }
+}
+
+impl ToProgram for MacroJsonObject {
+    fn to_program(&self, ctx: ProgramContext<'_, '_>) -> impl use<'_> + AnythingInProgram {
+        MacroJsonObjectToProgram(self.0.to_program(ctx))
     }
 }
 
@@ -221,13 +375,65 @@ enum MacroJsonObjectSegment {
 }
 
 impl ToProgram for MacroJsonObjectSegment {
-    fn to_program(&self, ctx: &mut ProgramContext) -> impl use<'_> + IntoTokens {
+    fn to_program(&self, ctx: ProgramContext<'_, '_>) -> impl use<'_> + AnythingInProgram {
+        match self {
+            Self::Expand(this) => MacroJsonObjectSegmentToProgram::Expand(this.to_program(ctx)),
+            Self::Kv(this) => MacroJsonObjectSegmentToProgram::Kv(this.to_program(ctx)),
+        }
+    }
+}
+
+enum MacroJsonObjectSegmentToProgram<
+    E: AnythingInProgram,
+    K: AnythingInProgram,
+    V: AnythingInProgram,
+> {
+    Expand(E),
+    // ExpandRuntime(), // TODO:
+    Kv(MacroJsonObjectKvToProgram<K, V>),
+}
+
+impl<E: AnythingInProgram, K: AnythingInProgram, V: AnythingInProgram> AnythingInProgram
+    for MacroJsonObjectSegmentToProgram<E, K, V>
+{
+    fn to_tokens(&self) -> impl IntoTokens {
         match self {
             Self::Expand(obj) => {
-                let obj = obj.to_program(ctx);
+                let obj = obj.to_tokens();
                 quote!(.. #obj).into_token_stream2()
             }
-            Self::Kv(kv) => kv.to_program(ctx).into_token_stream2(),
+            Self::Kv(kv) => kv.to_tokens().into_token_stream2(),
+        }
+    }
+
+    fn to_serde(&self) -> impl IntoTokens {
+        match self {
+            MacroJsonObjectSegmentToProgram::Expand(this) => this.to_serde().into_token_stream2(),
+            MacroJsonObjectSegmentToProgram::Kv(MacroJsonObjectKvToProgram { key, value }) => {
+                let key = key.to_serde();
+                let value = value.to_serde_json_value();
+                quote!( (#key, #value) ).into_token_stream2()
+            }
+        }
+    }
+
+    fn to_serde_json_value(&self) -> impl IntoTokens {
+        match self {
+            MacroJsonObjectSegmentToProgram::Expand(this) => {
+                this.to_serde_json_value().into_token_stream2()
+            }
+            MacroJsonObjectSegmentToProgram::Kv(MacroJsonObjectKvToProgram { key, value }) => {
+                let key = key.to_serde_json_value();
+                let value = value.to_serde_json_value();
+                quote!(::serde_json::Value::Array(vec![#key, #value])).into_token_stream2()
+            }
+        }
+    }
+
+    fn generate_sample_inputs(&self, g: GeneratingSampleInputs<'_>) -> mutatis::Result<()> {
+        match self {
+            Self::Expand(this) => this.generate_sample_inputs(g),
+            Self::Kv(this) => this.generate_sample_inputs(g),
         }
     }
 }
@@ -238,12 +444,39 @@ struct MacroJsonObjectKv {
     value: MacroJson,
 }
 
-impl ToProgram for MacroJsonObjectKv {
-    fn to_program(&self, ctx: &mut ProgramContext) -> impl use<'_> + IntoTokens {
+struct MacroJsonObjectKvToProgram<K, V> {
+    key: K,
+    value: V,
+}
+
+impl<K: AnythingInProgram, V: AnythingInProgram> MacroJsonObjectKvToProgram<K, V> {
+    fn to_tokens(&self) -> impl IntoTokens {
         let Self { key, value } = self;
-        let key = key.to_program(ctx);
-        let value = value.to_program(ctx);
+        let key = key.to_tokens();
+        let value = value.to_tokens();
         quote!(#key = #value)
+    }
+
+    fn generate_sample_inputs(&self, mut g: GeneratingSampleInputs<'_>) -> mutatis::Result<()> {
+        let Self { key, value } = self;
+        () = key.generate_sample_inputs(g.as_mut())?;
+        () = value.generate_sample_inputs(g.as_mut())?;
+        Ok(())
+    }
+}
+
+impl MacroJsonObjectKv {
+    fn to_program(
+        &self,
+        mut ctx: ProgramContext<'_, '_>,
+    ) -> MacroJsonObjectKvToProgram<
+        impl use<'_> + AnythingInProgram,
+        impl use<'_> + AnythingInProgram,
+    > {
+        let Self { key, value } = self;
+        let key = key.to_program(ctx.as_mut());
+        let value = value.to_program(ctx);
+        MacroJsonObjectKvToProgram { key, value }
     }
 }
 
@@ -255,10 +488,10 @@ enum MacroJsonObjectKey {
 }
 
 impl ToProgram for MacroJsonObjectKey {
-    fn to_program(&self, ctx: &mut ProgramContext) -> impl use<'_> + IntoTokens {
+    fn to_program(&self, ctx: ProgramContext<'_, '_>) -> impl use<'_> + AnythingInProgram {
         _ = ctx;
         match self {
-            MacroJsonObjectKey::StringLiteral(this) => this.to_token_stream2(),
+            MacroJsonObjectKey::StringLiteral(this) => VerbatimInProgram(this.to_token_stream2()),
         }
     }
 }
@@ -300,84 +533,63 @@ pub(crate) enum WellKnownIdent {
 }
 
 impl WellKnownIdent {
-    fn to_token_stream2(&self) -> TokenStream {
+    fn to_program(&self) -> impl AnythingInProgram {
         match self {
-            WellKnownIdent::Null => quote!(null).into_token_stream2(),
-        }
-    }
-    fn to_serde(&self) -> impl IntoTokens {
-        match self {
-            WellKnownIdent::Null => quote!(::cjson::values::Null),
+            WellKnownIdent::Null => InProgram {
+                ts: quote!(null),
+                serde: quote!(::cjson::values::Null),
+            },
         }
     }
 }
 
 #[derive(Debug, Clone, Arbitrary, Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
 pub(crate) struct MacroJsonRuntimeValue {
-    #[cfg_attr(not(remove), borsh(skip))] // TODO: remove
     value: <<traits::IntoJson as Trait>::Types as Type>::ValueMaybeFromInput,
     gen_as_type: bool,
 }
 
-#[cfg(not(remove))] // TODO: remove
-impl Default for <<traits::IntoJson as Trait>::Types as Type>::ValueMaybeFromInput {
-    fn default() -> Self {
-        todo!()
-    }
+pub(crate) struct MacroJsonRuntimeValueToProgram<V> {
+    value: V,
+    gen_as_type: bool,
 }
 
-#[cfg(remove)]
-const _: () = {
-    // impl mutatis::DefaultMutate for MacroJsonRuntimeValue {
-    //     type DefaultMutate =
-    //         MacroJsonRuntimeValueMutator<MMM, <bool as mutatis::DefaultMutate>::DefaultMutate>;
-    // }
-
-    type A = <<traits::IntoJson as Trait>::Types as Type>::ValueMaybeFromInput;
-    #[derive(Default)]
-    pub struct MMM;
-
-    impl mutatis::Mutate<A> for MMM {
-        fn mutate(
-            &mut self,
-            mutations: &mut mutatis::Candidates<'_>,
-            value: &mut A,
-        ) -> mutatis::Result<()> {
-            todo!()
-        }
-    }
-    impl mutatis::DefaultMutate for A {
-        type DefaultMutate = MMM;
-    }
-
-    impl mutatis::Generate<A> for MMM {
-        fn generate(&mut self, context: &mut mutatis::Context) -> mutatis::Result<A> {
-            todo!()
-        }
-    }
-};
-
-impl MacroJsonRuntimeValue {
-    fn to_program(&self, ctx: &mut ProgramContext) -> impl IntoTokens {
-        let ty = self.value.ty();
-        let ty = ty.type_to_program(ctx);
-
-        let val = self.value.value_to_program(ctx);
+impl<V: ValueInProgramSized> AnythingInProgram for MacroJsonRuntimeValueToProgram<V> {
+    fn to_tokens(&self) -> impl IntoTokens {
+        let val = self.value.to_expr();
 
         let ty;
         let as_ty = if self.gen_as_type {
             ty = self.value.ty();
-            let ty = ty.type_to_program(ctx);
             Some(quote!( as #ty ))
         } else {
             None
         }
         .into_token_stream2();
+
         quote!( (#val) #as_ty )
     }
 
-    fn to_serde_json_value(&self, ctx: &mut ProgramContext) -> impl IntoTokens {
-        self.value.value_to_serde_json_value(ctx)
+    fn to_serde(&self) -> impl IntoTokens {
+        self.value.to_serde_expr()
+    }
+
+    fn to_serde_json_value(&self) -> impl IntoTokens {
+        self.value.to_serde_json_value_expr()
+    }
+
+    fn generate_sample_inputs(&self, g: GeneratingSampleInputs<'_>) -> mutatis::Result<()> {
+        self.value.generate_sample_inputs(g)
+    }
+}
+
+impl ToProgram for MacroJsonRuntimeValue {
+    fn to_program(&self, ctx: ProgramContext<'_, '_>) -> impl use<'_> + AnythingInProgram {
+        let val = self.value.value_sized_to_program(ctx);
+        MacroJsonRuntimeValueToProgram {
+            value: val,
+            gen_as_type: self.gen_as_type,
+        }
     }
 }
 

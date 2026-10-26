@@ -1,76 +1,64 @@
-use arbitrary::Arbitrary;
-use mutatis::{DefaultMutate, Mutate, mutators as m};
 use proc_macro2::{Ident, Span, TokenStream};
 use typed_quote::{Either, IntoTokens, quote, tokens::IterTokens};
 
 use crate::{
-    macros::{JsonWriteSource, ToProgram},
-    program::{NameLowercase, ProgramContext, SampleInputs},
+    macros::{AnythingInProgram, JsonWriteSource, ToProgram},
+    program::{NameLowercase, ProgramContextFinished, ProgramContextOwned, SampleInputs},
 };
 
-pub struct Sample {
-    sample_program: SampleProgram,
-    ctx: FinalizedProgramContext,
+pub struct Sample<T> {
+    json_in_program: T,
+    ctx: ProgramContextFinished,
     /// At least one.
     groups_of_sample_inputs: Vec<SampleInputs>,
 }
 
-struct FinalizedProgramContext {
-    ctx: ProgramContext,
-    json_write_source: TokenStream,
-    json_serde: TokenStream,
-}
+impl Sample<()> {
+    pub(crate) fn new<'a>(
+        name: NameLowercase,
+        json: &'a JsonWriteSource,
+        cx: &mut mutatis::Context,
+    ) -> mutatis::Result<Sample<impl use<'a> + AnythingInProgram>> {
+        let mut ctx = ProgramContextOwned::new(name);
 
-#[derive(Debug, Arbitrary, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
-pub(crate) struct SampleProgram {
-    pub name_lowercase: NameLowercase,
-    pub json_write_source: JsonWriteSource,
-}
+        let json_in_program = json.to_program(ctx.as_mut());
 
-impl std::fmt::Debug for Sample {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Sample")
-            .field("sample_program", &self.sample_program)
-            .finish()
+        let ctx = ctx.finish();
+
+        let gen_sample_inputs =
+            |cx: &mut _| ctx.sample_inputs(cx, |g| json_in_program.generate_sample_inputs(g));
+
+        let groups_of_sample_inputs = if ctx.no_inputs() {
+            vec![gen_sample_inputs(cx)?]
+        } else {
+            // TODO: mutate initial sample_inputs with types and values mutated or just values mutated instead of generating new sample_inputs
+
+            // at least 10 tests
+            let len = 10 + cx.rng().gen_index(11).unwrap();
+
+            (0..len)
+                .map(|_| gen_sample_inputs(cx))
+                .collect::<Result<Vec<_>, _>>()?
+        };
+
+        Ok(Sample {
+            json_in_program,
+            ctx,
+            groups_of_sample_inputs,
+        })
     }
 }
 
-impl Sample {
+impl<T: AnythingInProgram> Sample<T> {
     pub fn code_to_string(&self) -> String {
         self.to_code().to_string()
     }
 
-    pub(crate) fn new(
-        sample_program: SampleProgram,
-        gen_sample_inputs: impl FnOnce(&ProgramContext) -> Vec<SampleInputs>,
-    ) -> Self {
-        let mut ctx =
-            ProgramContext::new_with_prefix_lowercase(sample_program.name_lowercase.clone());
-
-        let json = &sample_program.json_write_source;
-
-        let json_write_source = json.to_program(&mut ctx).into_token_stream2();
-        let json_serde = json.to_serde_json_value(&mut ctx).into_token_stream2();
-
-        let groups_of_sample_inputs = gen_sample_inputs(&ctx);
-
-        Self {
-            sample_program,
-            ctx: FinalizedProgramContext {
-                ctx,
-                json_write_source,
-                json_serde,
-            },
-            groups_of_sample_inputs,
-        }
-    }
-
     fn to_code(&self) -> TokenStream {
-        let name_lowercase = self.sample_program.name_lowercase.as_str();
+        let name_lowercase = self.ctx.prefix_lowercase().as_str();
         let ref fn_name = Ident::new(&format!("json_{name_lowercase}"), Span::call_site());
 
-        let ctx = &self.ctx.ctx;
-        let fn_sig = ctx.to_fn_sig();
+        let fn_sig = self.ctx.to_fn_sig();
         let tests = IterTokens(self.groups_of_sample_inputs.iter().map(|sample_inputs| {
             let &SampleInputs {
                 ref generics,
@@ -93,12 +81,12 @@ impl Sample {
 
         let test_name = Ident::new(&format!("test_{name_lowercase}"), Span::call_site());
 
-        let json_serde = &self.ctx.json_serde;
-        let json_write_source = &self.ctx.json_write_source;
+        let serde_json_value = self.json_in_program.to_serde_json_value();
+        let json_write_source = self.json_in_program.to_tokens();
 
         let ts = quote!(
             fn #fn_name #fn_sig {
-                let json_from_serde = #json_serde;
+                let json_from_serde = #serde_json_value;
                 let json_from_cjson = ::cjson::json_to_string!(#json_write_source);
                 assert_eq!(
                     ::serde_json::from_str::<::serde_json::Value>(&json_from_cjson).unwrap(),
@@ -112,48 +100,5 @@ impl Sample {
         );
 
         ts.into_token_stream2()
-    }
-}
-
-impl Arbitrary<'_> for Sample {
-    fn arbitrary(u: &mut arbitrary::Unstructured<'_>) -> arbitrary::Result<Self> {
-        let sample_program = SampleProgram::arbitrary(u)?;
-
-        let mut err = None;
-        let this = Self::new(sample_program, |ctx| {
-            let test_count: usize = if ctx.no_inputs() {
-                1
-            } else {
-                let extra = u8::arbitrary(u).unwrap_or_default();
-                3 + (extra as usize)
-            };
-
-            let mut res = Vec::with_capacity(test_count);
-
-            for _i in 0..test_count {
-                match ctx.sample_inputs(u) {
-                    Ok(v) => res.push(v),
-                    Err(e) => {
-                        match e {
-                            arbitrary::Error::NotEnoughData => {}
-                            _ => err = Some(e),
-                        }
-                        break;
-                    }
-                }
-            }
-
-            res
-        });
-
-        if let Some(err) = err {
-            return Err(err);
-        }
-
-        Ok(this)
-    }
-
-    fn size_hint(depth: usize) -> (usize, Option<usize>) {
-        (SampleProgram::size_hint(depth).0, None)
     }
 }
