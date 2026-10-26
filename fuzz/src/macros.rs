@@ -140,7 +140,8 @@ pub(crate) trait ToProgram {
 }
 
 #[derive(Debug, Arbitrary, Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
-pub(crate) struct JsonWriteSource {
+pub struct JsonWriteSource {
+    #[mutatis(default_mutate = true)]
     json: MacroJson,
 }
 

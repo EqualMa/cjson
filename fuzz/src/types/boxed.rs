@@ -30,7 +30,13 @@ impl<T> Deref for Boxed<T> {
     }
 }
 
-pub(crate) struct BoxedTypeToProgram<T>(T);
+pub(crate) struct BoxedTypeToProgram<T>(Box<T>);
+
+impl<T> BoxedTypeToProgram<T> {
+    fn new(t: T) -> Self {
+        Self(Box::new(t))
+    }
+}
 
 impl<T: TypeInProgram> TypeInProgram for BoxedTypeToProgram<T> {
     fn to_ty(&self) -> impl IntoTokens {
@@ -55,7 +61,7 @@ impl<T: Type> Type for Boxed<T> {
         &self,
         ctx: ProgramContext<'_, '_>,
     ) -> impl use<'_, T> + TypeInProgram<TypeNonGeneric = Self::NonGeneric> {
-        BoxedTypeToProgram(T::type_to_program(self, ctx))
+        BoxedTypeToProgram::new(T::type_to_program(self, ctx))
     }
 
     type TopLevelInputType = Boxed<T::TopLevelInputType>;
@@ -76,7 +82,7 @@ impl<T: TypeNonGeneric> TypeNonGeneric for Boxed<T> {
     type ValueNotFromInput = Boxed<T::ValueNotFromInput>;
 
     fn type_non_generic_to_program(&self) -> impl TypeInProgram<TypeNonGeneric = Self> {
-        BoxedTypeToProgram(T::type_non_generic_to_program(self))
+        BoxedTypeToProgram::new(T::type_non_generic_to_program(self))
     }
 
     type TopLevelInputTypeNonGeneric = Self::TopLevelInputType;
@@ -113,7 +119,7 @@ impl<T: Value> Value for Boxed<T> {
     }
 
     fn value_to_program(&self, ctx: ProgramContext<'_, '_>) -> impl use<'_, T> + ValueInProgram {
-        T::value_to_program(self, ctx)
+        Box::new(T::value_to_program(self, ctx))
     }
 }
 
@@ -124,7 +130,7 @@ impl<T: ValueSized> ValueSized for Boxed<T> {
         &self,
         ctx: ProgramContext<'_, '_>,
     ) -> impl use<'_, T> + ValueInProgramSized {
-        T::value_sized_to_program(self, ctx)
+        Box::new(T::value_sized_to_program(self, ctx))
     }
 }
 
@@ -135,13 +141,13 @@ impl<T: ValueNotFromInput> ValueNotFromInput for Boxed<T> {
     }
 
     fn value_not_from_input_to_program(&self) -> impl ValueInProgram {
-        T::value_not_from_input_to_program(self)
+        Box::new(T::value_not_from_input_to_program(self))
     }
 }
 
 impl<T: ValueNotFromInputSized> ValueNotFromInputSized for Boxed<T> {
     type TypeNonGenericSized = Boxed<T::TypeNonGenericSized>;
     fn value_not_from_input_sized_to_program(&self) -> impl ValueInProgramSized {
-        T::value_not_from_input_sized_to_program(self)
+        Box::new(T::value_not_from_input_sized_to_program(self))
     }
 }

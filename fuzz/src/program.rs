@@ -19,6 +19,7 @@ pub(crate) struct ProgramContext<'a, 'b> {
     args: &'b mut Vec<Arg>,
 }
 
+#[derive(Debug)]
 pub(crate) struct ProgramContextOwned {
     prefix_lowercase: NameLowercase,
     generic_types: Vec<GenericType>,
@@ -48,7 +49,7 @@ impl ProgramContextOwned {
 }
 
 #[derive(Debug, Clone, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
-pub(crate) struct NameLowercase(String);
+pub struct NameLowercase(String);
 
 impl NameLowercase {
     const DEFAULT_BYTES_LEN: usize = 8;
@@ -268,6 +269,7 @@ impl ProgramContext<'_, '_> {
     }
 }
 
+#[derive(Debug)]
 pub(crate) struct ProgramContextFinished(ProgramContextOwned);
 
 impl ProgramContextFinished {
@@ -326,6 +328,7 @@ impl ProgramContextFinished {
     }
 }
 
+#[derive(Debug)]
 pub(crate) struct SampleInputs {
     pub generics: Vec<TokenStream>,
     pub args: Vec<TokenStream>,

@@ -1,24 +1,77 @@
+use mutatis::{Generate, Mutate};
 use proc_macro2::{Ident, Span, TokenStream};
 use typed_quote::{Either, IntoTokens, quote, tokens::IterTokens};
 
 use crate::{
-    macros::{AnythingInProgram, JsonWriteSource, ToProgram},
+    macros::{
+        AnythingInProgram, ErasedAnythingInProgram, JsonWriteSource, ToProgram,
+        ValueOfErasedAnythingInProgram,
+    },
     program::{NameLowercase, ProgramContextFinished, ProgramContextOwned, SampleInputs},
 };
 
-pub struct Sample<T> {
-    json_in_program: T,
+#[derive(Debug)]
+pub struct Sample<'a>(SampleErasedInner<'a>);
+
+impl<'a> Sample<'a> {
+    pub fn code_to_string(&self) -> String {
+        self.0.code_to_string()
+    }
+}
+
+struct SampleTyped<T: ?Sized> {
     ctx: ProgramContextFinished,
     /// At least one.
     groups_of_sample_inputs: Vec<SampleInputs>,
+    json_in_program: T,
 }
 
-impl Sample<()> {
+impl<T: ?Sized> std::fmt::Debug for SampleTyped<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SampleTyped")
+            .field("ctx", &self.ctx)
+            .field("groups_of_sample_inputs", &self.groups_of_sample_inputs)
+            .field("json_in_program", &"..")
+            .finish()
+    }
+}
+
+type SampleErasedInner<'a> =
+    SampleTyped<Box<ValueOfErasedAnythingInProgram<dyn 'a + ErasedAnythingInProgram>>>;
+
+pub struct SampleMutator<'a> {
+    pub name: &'a NameLowercase,
+    pub json_write_source: &'a JsonWriteSource,
+}
+
+impl<'a> Mutate<Sample<'a>> for SampleMutator<'a> {
+    fn mutate(
+        &mut self,
+        mutations: &mut mutatis::Candidates<'_>,
+        value: &mut Sample<'a>,
+    ) -> mutatis::Result<()> {
+        _ = (mutations, value);
+        // TODO: do something
+        Ok(())
+    }
+    fn mutation_count(&self, value: &Sample<'a>, shrink: bool) -> Option<u32> {
+        _ = (value, shrink);
+        Some(0)
+    }
+}
+
+impl<'a> Generate<Sample<'a>> for SampleMutator<'a> {
+    fn generate(&mut self, cx: &mut mutatis::Context) -> mutatis::Result<Sample<'a>> {
+        SampleTyped::new(self.name.clone(), self.json_write_source, cx).map(|v| Sample(v.erase()))
+    }
+}
+
+impl SampleTyped<()> {
     pub(crate) fn new<'a>(
         name: NameLowercase,
         json: &'a JsonWriteSource,
         cx: &mut mutatis::Context,
-    ) -> mutatis::Result<Sample<impl use<'a> + AnythingInProgram>> {
+    ) -> mutatis::Result<SampleTyped<impl use<'a> + AnythingInProgram>> {
         let mut ctx = ProgramContextOwned::new(name);
 
         let json_in_program = json.to_program(ctx.as_mut());
@@ -41,7 +94,7 @@ impl Sample<()> {
                 .collect::<Result<Vec<_>, _>>()?
         };
 
-        Ok(Sample {
+        Ok(SampleTyped {
             json_in_program,
             ctx,
             groups_of_sample_inputs,
@@ -49,8 +102,26 @@ impl Sample<()> {
     }
 }
 
-impl<T: AnythingInProgram> Sample<T> {
-    pub fn code_to_string(&self) -> String {
+impl<T: AnythingInProgram> SampleTyped<T> {
+    fn erase<'a>(
+        self,
+    ) -> SampleTyped<Box<ValueOfErasedAnythingInProgram<dyn 'a + ErasedAnythingInProgram>>>
+    where
+        T: 'a,
+    {
+        let Self {
+            ctx,
+            groups_of_sample_inputs,
+            json_in_program,
+        } = self;
+        SampleTyped {
+            ctx,
+            groups_of_sample_inputs,
+            json_in_program: json_in_program.box_erased(),
+        }
+    }
+
+    fn code_to_string(&self) -> String {
         self.to_code().to_string()
     }
 

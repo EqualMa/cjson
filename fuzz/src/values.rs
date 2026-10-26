@@ -96,6 +96,46 @@ pub(crate) trait ValueInProgramSized: ValueInProgram {
     fn to_expr(&self) -> impl IntoTokens;
 }
 
+impl<T: ?Sized + ValueInProgram> ValueInProgram for Box<T> {
+    fn ty(&self) -> impl IntoTokens {
+        T::ty(self)
+    }
+
+    fn to_expr_of_ref(&self) -> impl IntoTokens {
+        T::to_expr_of_ref(self)
+    }
+
+    fn to_expr_of_box(&self) -> impl IntoTokens {
+        T::to_expr_of_box(self)
+    }
+
+    fn to_expr_of_rc(&self) -> impl IntoTokens {
+        T::to_expr_of_rc(self)
+    }
+
+    fn to_expr_of_arc(&self) -> impl IntoTokens {
+        T::to_expr_of_arc(self)
+    }
+
+    fn to_serde_expr(&self) -> impl IntoTokens {
+        T::to_serde_expr(self)
+    }
+
+    fn to_serde_json_value_expr(&self) -> impl IntoTokens {
+        T::to_serde_json_value_expr(self)
+    }
+
+    fn generate_sample_inputs(&self, g: GeneratingSampleInputs<'_>) -> mutatis::Result<()> {
+        T::generate_sample_inputs(self, g)
+    }
+}
+
+impl<T: ?Sized + ValueInProgramSized> ValueInProgramSized for Box<T> {
+    fn to_expr(&self) -> impl IntoTokens {
+        T::to_expr(self)
+    }
+}
+
 pub(crate) trait Value:
     'static
     + CommonTraits
@@ -618,7 +658,13 @@ mod value_maybe_from_input;
 mod impl_bool;
 
 #[derive(
-    Debug, Clone, Arbitrary, ::mutatis::Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize,
+    //
+    Debug,
+    Clone,
+    Arbitrary,
+    ::mutatis::Mutate,
+    ::borsh::BorshSerialize,
+    ::borsh::BorshDeserialize,
 )]
 pub(crate) struct ValueOfStr(String);
 

@@ -1,13 +1,13 @@
 mod utils;
 
-mod program;
+pub mod program;
 
 mod common_traits;
 
 // mod code; // TODO: remove
 #[cfg(todo)]
 mod codes;
-mod macros;
+pub mod macros;
 mod traits;
 mod types;
 mod values;

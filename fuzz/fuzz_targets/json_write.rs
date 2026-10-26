@@ -9,7 +9,12 @@ use std::{
 };
 
 use arbitrary::Arbitrary;
-use cjson_fuzz::fuzz_helpers::CargoTargetLock;
+use cjson_fuzz::{
+    fuzz_helpers::CargoTargetLock,
+    json_write::{Sample, SampleMutator},
+    macros::JsonWriteSource,
+    program::NameLowercase,
+};
 use libfuzzer_sys::{fuzz_mutator, fuzz_target, fuzzer_mutate};
 
 static CARGO_MANIFEST_DIR: LazyLock<OsString> =
@@ -25,7 +30,32 @@ thread_local!(
 
 static CARGO_TARGET_LOCK: CargoTargetLock = CargoTargetLock::new();
 
-fuzz_target!(|sample: ::cjson_fuzz::json_write::Sample| {
+#[derive(Debug, Arbitrary)]
+struct Input {
+    seed: u64,
+    name: NameLowercase,
+    json_write_source: JsonWriteSource,
+}
+
+fn fuzz_target(
+    Input {
+        seed,
+        name,
+        json_write_source,
+    }: Input,
+) {
+    let mut session = mutatis::Session::new().seed(seed);
+
+    let mut sample_mutator = SampleMutator {
+        name: &name,
+        json_write_source: &json_write_source,
+    };
+    let sample = session.generate_with(&mut sample_mutator).unwrap();
+
+    test_sample(sample)
+}
+
+fn test_sample(sample: Sample<'_>) {
     let code = sample.code_to_string();
 
     let mut file = tempfile::Builder::new()
@@ -85,7 +115,9 @@ fuzz_target!(|sample: ::cjson_fuzz::json_write::Sample| {
 
         panic!("error with {status}\n{sample:#?}")
     }
-});
+}
+
+fuzz_target!(|input: Input| fuzz_target(input));
 
 fn cargo_clean(workspace: impl AsRef<Path>) {
     let mut cmd = Command::new("cargo");
