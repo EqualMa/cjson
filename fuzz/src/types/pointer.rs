@@ -2,6 +2,7 @@ use typed_quote::{IntoTokens, quote};
 
 use crate::{
     program::ProgramContext,
+    simple_enum::impl_mutate_for_simple_enum,
     types::{
         DynTokens, RefInnerType, Type, TypeInProgram, TypeNonGeneric, TypeNonGenericIntoType,
         TypeNonGenericSized, TypeSized, WrapInnerType as _,
@@ -124,9 +125,18 @@ impl_many!({
 
         fn generate_value_of_type(
             ty: &Self::Type,
+            limit: &mut crate::default_mutator::Limit,
             cx: &mut mutatis::Context,
         ) -> mutatis::Result<Self> {
-            V::generate_value_of_type(&ty.0, cx).map(POINTER_VALUE)
+            V::generate_value_of_type(&ty.0, limit, cx).map(POINTER_VALUE)
+        }
+
+        fn mutate_without_mutating_type(
+            &mut self,
+            limit: &mut crate::default_mutator::Limit,
+            mutations: &mut mutatis::Candidates<'_>,
+        ) -> mutatis::Result<()> {
+            V::mutate_without_mutating_type(&mut self.0, limit, mutations)
         }
 
         impl_pointer_value_to_program! {'_, V}
@@ -180,6 +190,12 @@ impl_many!({
             POINTER_VALUE_TO_PROGRAM(self.0.value_not_from_input_to_program())
         }
     }
+
+    impl_mutate_for_simple_enum!({
+        pub(crate) struct POINTER_VALUE { 0: V }
+        impl_generics![V: Value];
+        type_generics![V];
+    });
 });
 
 impl<V: ValueInProgram> ValueInProgramSized for RefValueToProgram<V> {

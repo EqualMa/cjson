@@ -85,20 +85,15 @@ impl<T: TypeNonGenericSized> TypeNonGenericSized for TypeOfArray<T> {
 
 pub(crate) type ValueOfArray<V> = ValueTopLevelMaybeFromInput<ValueOfArrayTopLevelNotFromInput<V>>;
 
-#[derive(Debug, Clone, ::mutatis::Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
-#[mutatis(default_mutate = false)]
+#[derive(Debug, Clone, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
 pub(crate) struct ValueOfArrayTopLevelNotFromInput<V: Value> {
     ty_item: <V as Value>::Type,
     values: Vec<V>,
 }
 
-impl<V: Value> ::mutatis::DefaultMutate for ValueOfArrayTopLevelNotFromInput<V> {
-    type DefaultMutate = ValueOfArrayTopLevelNotFromInputMutator<
-        V,
-        <<V as Value>::Type as ::mutatis::DefaultMutate>::DefaultMutate,
-        <Vec<V> as ::mutatis::DefaultMutate>::DefaultMutate,
-    >;
-}
+mod mutate_array;
+mod mutate_array_len;
+mod mutate_value;
 
 impl<V: Value> ValueOfArrayTopLevelNotFromInput<V> {
     pub(crate) fn unwrap_inner(self) -> (<V as Value>::Type, Vec<V>) {
@@ -219,18 +214,33 @@ impl<V: ValueSized> Value for ValueOfArrayTopLevelNotFromInput<V> {
 
     fn generate_value_of_type(
         TypeOfArray(ty_item, ArrayLen(array_len)): &Self::Type,
+        limit: &mut crate::default_mutator::Limit,
         cx: &mut mutatis::Context,
     ) -> mutatis::Result<Self> {
         Ok(ValueOfArrayTopLevelNotFromInput {
             ty_item: ty_item.clone(),
             values: {
+                _ = limit.acquire();
+
                 let mut values = vec![];
                 while values.len() < *array_len {
-                    values.push(V::generate_value_of_type(ty_item, cx)?);
+                    values.push(V::generate_value_of_type(ty_item, limit, cx)?);
                 }
                 values
             },
         })
+    }
+
+    fn mutate_without_mutating_type(
+        &mut self,
+        limit: &mut crate::default_mutator::Limit,
+        mutations: &mut mutatis::Candidates<'_>,
+    ) -> mutatis::Result<()> {
+        for value in &mut self.values {
+            () = value.mutate_without_mutating_type(limit, mutations)?;
+        }
+
+        Ok(())
     }
 
     impl_pointer_value_to_program! {'_, V}
@@ -277,12 +287,17 @@ impl<V: ValueNotFromInputSized> ValueNotFromInputSized for ValueOfArrayTopLevelN
 }
 
 // TODO: deserialize with validation
-#[derive(Debug, Clone, Copy, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
 pub(crate) struct ArrayLen(usize);
 
 impl ArrayLen {
     // serde supports array of length up to 32
     const RANGE: std::ops::RangeInclusive<u8> = 0..=32;
+
+    pub(crate) fn new(v: usize) -> Option<Self> {
+        let v_u8: u8 = v.try_into().ok()?;
+        Self::RANGE.contains(&v_u8).then(|| Self(v))
+    }
 }
 
 impl Arbitrary<'_> for ArrayLen {
@@ -294,5 +309,3 @@ impl Arbitrary<'_> for ArrayLen {
         u8::size_hint(depth)
     }
 }
-
-mod mutate_array_len;

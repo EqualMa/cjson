@@ -78,10 +78,18 @@ impl_many!({
 
         fn generate_value_of_type(
             OF_ITER(ty_inner): &Self::Type,
+            limit: &mut crate::default_mutator::Limit,
             cx: &mut mutatis::Context,
         ) -> mutatis::Result<Self> {
-            let inner = T::generate_value_of_type(ty_inner, cx)?;
-            Ok(Self(inner))
+            T::generate_value_of_type(ty_inner, limit, cx).map(Self)
+        }
+
+        fn mutate_without_mutating_type(
+            &mut self,
+            limit: &mut crate::default_mutator::Limit,
+            mutations: &mut mutatis::Candidates<'_>,
+        ) -> mutatis::Result<()> {
+            self.0.mutate_without_mutating_type(limit, mutations)
         }
 
         impl_pointer_value_to_program! {'_, T}

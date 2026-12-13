@@ -70,10 +70,10 @@ impl<TT: TypeSized> TypeNonGenericIntoType<TypeOfVec<TT>> for TypeOfVec<TT::NonG
     }
 }
 
-#[derive(Debug, Clone, ::mutatis::Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
+#[derive(Debug, Clone, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
 pub(crate) struct ValueOfVec<V: ValueSized> {
-    ty_item: <V as Value>::Type,
-    values: Vec<V>,
+    pub(crate) ty_item: <V as Value>::Type,
+    pub(crate) values: Vec<V>,
 }
 
 impl<V: ValueSized> Arbitrary<'_> for ValueOfVec<V> {
@@ -174,19 +174,21 @@ impl<V: ValueSized> Value for ValueOfVec<V> {
 
     fn generate_value_of_type(
         TypeOfVec(ty_item): &Self::Type,
+        limit: &mut crate::default_mutator::Limit,
         cx: &mut mutatis::Context,
     ) -> mutatis::Result<Self> {
         Ok(Self {
             ty_item: ty_item.clone(),
-            values: std::iter::from_fn(|| {
-                if cx.rng().gen_bool() {
-                    Some(V::generate_value_of_type(ty_item, cx))
-                } else {
-                    None
-                }
-            })
-            .collect::<mutatis::Result<Vec<_>>>()?,
+            values: Self::generate_values(ty_item, limit, cx)?,
         })
+    }
+
+    fn mutate_without_mutating_type(
+        &mut self,
+        limit: &mut crate::default_mutator::Limit,
+        mutations: &mut mutatis::Candidates<'_>,
+    ) -> mutatis::Result<()> {
+        self.impl_mutate_without_mutating_type(limit, mutations)
     }
 
     impl_pointer_value_to_program! {'_, V}
@@ -228,5 +230,26 @@ impl<V: ValueNotFromInputSized> ValueNotFromInputSized for ValueOfVec<V> {
                 .map(|v| v.value_not_from_input_sized_to_program())
                 .collect(),
         }
+    }
+}
+
+impl<V: ValueSized> ValueOfVec<V> {
+    pub(crate) fn generate_values(
+        ty_item: &V::Type,
+        limit: &mut crate::default_mutator::Limit,
+        cx: &mut mutatis::Context,
+    ) -> mutatis::Result<Vec<V>> {
+        if limit.limited() {
+            return Ok(Vec::new());
+        }
+
+        std::iter::from_fn(|| {
+            if cx.rng().gen_bool() {
+                Some(V::generate_value_of_type(ty_item, limit, cx))
+            } else {
+                None
+            }
+        })
+        .collect::<mutatis::Result<Vec<_>>>()
     }
 }

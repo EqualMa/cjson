@@ -3,6 +3,7 @@ use proc_macro2::{Ident, Span, TokenStream};
 use typed_quote::{Either, IntoTokens, quote, tokens::IterTokens};
 
 use crate::{
+    default_mutator::Limit,
     macros::{
         AnythingInProgram, ErasedAnythingInProgram, JsonWriteSource, ToProgram,
         ValueOfErasedAnythingInProgram,
@@ -42,6 +43,7 @@ type SampleErasedInner<'a> =
 pub struct SampleMutator<'a> {
     pub name: &'a NameLowercase,
     pub json_write_source: &'a JsonWriteSource,
+    pub limit: usize,
 }
 
 impl<'a> Mutate<Sample<'a>> for SampleMutator<'a> {
@@ -62,14 +64,21 @@ impl<'a> Mutate<Sample<'a>> for SampleMutator<'a> {
 
 impl<'a> Generate<Sample<'a>> for SampleMutator<'a> {
     fn generate(&mut self, cx: &mut mutatis::Context) -> mutatis::Result<Sample<'a>> {
-        SampleTyped::new(self.name.clone(), self.json_write_source, cx).map(|v| Sample(v.erase()))
+        SampleTyped::new(
+            self.name.clone(),
+            self.json_write_source,
+            Limit::new(self.limit),
+            cx,
+        )
+        .map(|v| Sample(v.erase()))
     }
 }
 
 impl SampleTyped<()> {
-    pub(crate) fn new<'a>(
+    pub(crate) fn new<'a, 'limit>(
         name: NameLowercase,
         json: &'a JsonWriteSource,
+        limit: Limit,
         cx: &mut mutatis::Context,
     ) -> mutatis::Result<SampleTyped<impl use<'a> + AnythingInProgram>> {
         let mut ctx = ProgramContextOwned::new(name);
@@ -78,8 +87,10 @@ impl SampleTyped<()> {
 
         let ctx = ctx.finish();
 
-        let gen_sample_inputs =
-            |cx: &mut _| ctx.sample_inputs(cx, |g| json_in_program.generate_sample_inputs(g));
+        let gen_sample_inputs = |cx: &mut _| {
+            let ref mut limit = limit.clone();
+            ctx.sample_inputs(limit, cx, |g| json_in_program.generate_sample_inputs(g))
+        };
 
         let groups_of_sample_inputs = if ctx.no_inputs() {
             vec![gen_sample_inputs(cx)?]

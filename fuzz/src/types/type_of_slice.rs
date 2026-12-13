@@ -1,5 +1,6 @@
 use arbitrary::Arbitrary;
 use mutatis::Generate;
+use ref_cast::RefCast;
 use typed_quote::{IntoTokens, quote};
 
 use crate::{
@@ -16,6 +17,8 @@ use crate::{
 };
 
 use super::{TypeOfArray, TypeOfSlice};
+
+mod mutate;
 
 pub(crate) struct TypeOfSliceToProgram<T>(T);
 
@@ -72,8 +75,7 @@ impl<TT: TypeSized> TypeNonGenericIntoType<TypeOfSlice<TT>> for TypeOfSlice<TT::
     }
 }
 
-#[derive(Debug, Clone, ::mutatis::Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
-#[mutatis(default_mutate = false)]
+#[derive(Debug, Clone, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
 pub(crate) struct ValueOfSlice<V: ValueSized> {
     ty_item: V::Type,
     values: Vec<V>,
@@ -82,14 +84,6 @@ impl<V: ValueSized> ValueOfSlice<V> {
     pub(crate) fn unwrap_inner(self) -> (<V as Value>::Type, Vec<V>) {
         (self.ty_item, self.values)
     }
-}
-
-impl<V: ValueSized> ::mutatis::DefaultMutate for ValueOfSlice<V> {
-    type DefaultMutate = ValueOfSliceMutator<
-        V,
-        <V::Type as ::mutatis::DefaultMutate>::DefaultMutate,
-        <Vec<V> as ::mutatis::DefaultMutate>::DefaultMutate,
-    >;
 }
 
 impl<V: ValueSized> Arbitrary<'_> for ValueOfSlice<V> {
@@ -171,15 +165,28 @@ impl<V: ValueSized> Value for ValueOfSlice<V> {
 
     fn generate_value_of_type(
         TypeOfSlice(ty_item): &Self::Type,
+        limit: &mut crate::default_mutator::Limit,
         cx: &mut mutatis::Context,
     ) -> mutatis::Result<Self> {
-        let len = <ArrayLen as ::mutatis::DefaultMutate>::DefaultMutate::default().generate(cx)?;
+        let len = if limit.limited() {
+            ArrayLen::new(0).unwrap()
+        } else {
+            <ArrayLen as ::mutatis::DefaultMutate>::DefaultMutate::default().generate(cx)?
+        };
         let ty_array = TypeOfArray(ty_item.clone(), len);
 
         let val_array =
-            ValueOfArrayTopLevelNotFromInput::<V>::generate_value_of_type(&ty_array, cx)?;
+            ValueOfArrayTopLevelNotFromInput::<V>::generate_value_of_type(&ty_array, limit, cx)?;
 
         Ok(val_array.into())
+    }
+
+    fn mutate_without_mutating_type(
+        &mut self,
+        limit: &mut crate::default_mutator::Limit,
+        mutations: &mut mutatis::Candidates<'_>,
+    ) -> mutatis::Result<()> {
+        self.impl_mutate_without_mutating_type(limit, mutations)
     }
 
     fn value_to_program(
@@ -219,5 +226,16 @@ impl<V: ValueNotFromInputSized> ValueNotFromInput for ValueOfSlice<V> {
                 .map(|v| v.value_not_from_input_sized_to_program())
                 .collect(),
         })
+    }
+}
+
+impl<V: ValueSized> ValueOfSlice<V> {
+    pub(crate) fn generate_values(
+        ty_item: &V::Type,
+        limit: &mut crate::default_mutator::Limit,
+        cx: &mut mutatis::Context,
+    ) -> mutatis::Result<Vec<V>> {
+        Self::generate_value_of_type(TypeOfSlice::<V::Type>::ref_cast(ty_item), limit, cx)
+            .map(|this| this.values)
     }
 }

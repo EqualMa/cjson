@@ -1,9 +1,10 @@
 use arbitrary::Arbitrary;
-use mutatis::Generate;
+use mutatis::{Generate, Mutate};
 use proc_macro2::Literal;
 use typed_quote::{IntoTokens, ToTokens, quote};
 
 use crate::{
+    default_mutator::{DefaultMutateWithNoLimit, GenerateWithNoLimit, MutateWithNoLimit},
     program::ProgramContext,
     types::{
         Type, TypeNonGeneric, TypeNonGenericIntoTypeWithInto, TypeNonGenericSized,
@@ -15,7 +16,15 @@ use crate::{
     },
 };
 
-use super::ValueOfStr;
+use super::{ValueOfStr, ValueOfStrMutator};
+
+impl MutateWithNoLimit for ValueOfStrMutator {}
+impl GenerateWithNoLimit for ValueOfStrMutator {}
+impl DefaultMutateWithNoLimit for ValueOfStr {}
+
+impl<C> MutateWithNoLimit for ::mutatis::mutators::StringMutator<C> {}
+impl<C> GenerateWithNoLimit for ::mutatis::mutators::StringMutator<C> {}
+impl DefaultMutateWithNoLimit for String {}
 
 impl TypeOfStr {
     fn to_ts(&self) -> impl IntoTokens + ToTokens {
@@ -80,8 +89,20 @@ impl Value for ValueOfStr {
         u.arbitrary()
     }
 
-    fn generate_value_of_type(ty: &Self::Type, cx: &mut mutatis::Context) -> mutatis::Result<Self> {
-        Self::DefaultMutate::default().generate(cx)
+    fn generate_value_of_type(
+        ty: &Self::Type,
+        _: &mut crate::default_mutator::Limit,
+        cx: &mut mutatis::Context,
+    ) -> mutatis::Result<Self> {
+        <Self as mutatis::DefaultMutate>::DefaultMutate::default().generate(cx)
+    }
+
+    fn mutate_without_mutating_type(
+        &mut self,
+        limit: &mut crate::default_mutator::Limit,
+        mutations: &mut mutatis::Candidates<'_>,
+    ) -> mutatis::Result<()> {
+        <Self as mutatis::DefaultMutate>::DefaultMutate::default().mutate(mutations, self)
     }
 
     fn value_to_program(&self, _: ProgramContext<'_, '_>) -> impl use<'_> + ValueInProgram {
@@ -172,9 +193,18 @@ impl Value for String {
 
     fn generate_value_of_type(
         TypeOfString {}: &Self::Type,
+        _: &mut crate::default_mutator::Limit,
         cx: &mut mutatis::Context,
     ) -> mutatis::Result<Self> {
-        Self::DefaultMutate::default().generate(cx)
+        <Self as mutatis::DefaultMutate>::DefaultMutate::default().generate(cx)
+    }
+
+    fn mutate_without_mutating_type(
+        &mut self,
+        _: &mut crate::default_mutator::Limit,
+        mutations: &mut mutatis::Candidates<'_>,
+    ) -> mutatis::Result<()> {
+        <Self as mutatis::DefaultMutate>::DefaultMutate::default().mutate(mutations, self)
     }
 
     impl_pointer_value_to_program! {'_}

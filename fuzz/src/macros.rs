@@ -4,6 +4,7 @@ use proc_macro2::TokenStream;
 use typed_quote::{IntoTokens, ToTokens, quote, tokens::IterTokens};
 
 use crate::{
+    default_mutator::ValueWithConstLimit,
     macros::maybe_with_trailing_punct::MaybeWithTrailingToProgram,
     program::{GeneratingSampleInputs, ProgramContext},
     traits::{self, Trait},
@@ -546,7 +547,11 @@ impl WellKnownIdent {
 
 #[derive(Debug, Clone, Arbitrary, Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
 pub(crate) struct MacroJsonRuntimeValue {
-    value: <<traits::IntoJson as Trait>::Types as Type>::ValueMaybeFromInput,
+    value: ValueWithConstLimit<
+        //
+        <<traits::IntoJson as Trait>::Types as Type>::ValueMaybeFromInput,
+        { 2usize.pow(10) },
+    >,
     gen_as_type: bool,
 }
 

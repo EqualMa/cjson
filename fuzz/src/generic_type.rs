@@ -4,6 +4,7 @@ use arbitrary::Arbitrary;
 use typed_quote::{IntoTokens, quote};
 
 use crate::{
+    default_mutator::{DefaultMutateWithNoLimit, GenerateWithNoLimit, MutateWithNoLimit},
     program::{DefinedGenericType, GeneratingSampleInputs, ProgramContext},
     traits::{Trait, TraitSized},
     types::{GeneratedGenericType, Type, TypeInProgram, TypeNonGeneric, TypeNonGenericSized},
@@ -40,6 +41,12 @@ pub(crate) struct GenericType<B: DefineBounds> {
     #[mutatis(ignore)]
     #[borsh(skip)]
     bounds: PhantomData<B>,
+}
+
+impl<B: DefineBounds> PartialEq for GenericType<B> {
+    fn eq(&self, other: &Self) -> bool {
+        true
+    }
 }
 
 impl<B: DefineBounds> Clone for GenericType<B> {
@@ -124,6 +131,12 @@ pub(crate) struct InputTypesOfGeneric<B: DefineBounds>(
     #[borsh(bound(serialize = "", deserialize = ""))] GenericType<B>,
 );
 
+impl<B: DefineBounds> PartialEq for InputTypesOfGeneric<B> {
+    fn eq(&self, other: &Self) -> bool {
+        self.0 == other.0
+    }
+}
+
 impl<B: DefineBounds> Clone for InputTypesOfGeneric<B> {
     fn clone(&self) -> Self {
         Self(self.0.clone())
@@ -165,3 +178,11 @@ impl<B: DefineBounds> InputTypesOfGeneric<B> {
         self.0.clone()
     }
 }
+
+impl<B: DefineBounds> MutateWithNoLimit for GenericTypeMutator<B> {}
+impl<B: DefineBounds> GenerateWithNoLimit for GenericTypeMutator<B> {}
+impl<B: DefineBounds> DefaultMutateWithNoLimit for GenericType<B> {}
+
+impl<B: DefineBounds> MutateWithNoLimit for InputTypesOfGenericMutator<B> {}
+impl<B: DefineBounds> GenerateWithNoLimit for InputTypesOfGenericMutator<B> {}
+impl<B: DefineBounds> DefaultMutateWithNoLimit for InputTypesOfGeneric<B> {}

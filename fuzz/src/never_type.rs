@@ -19,7 +19,8 @@ use crate::{
 pub(crate) trait DefineNeverType:
     'static
     + CommonTraits
-    + ::mutatis::DefaultMutate<DefaultMutate: ::mutatis::Generate<Self>>
+    + PartialEq
+    + crate::default_mutator::DefaultMutateWithLimit
     + ::borsh::BorshSerialize
     + ::borsh::BorshDeserialize
 {
@@ -31,6 +32,7 @@ pub(crate) trait DefineNeverType:
     Debug,
     Clone,
     Copy,
+    PartialEq,
     Arbitrary,
     ::mutatis::Mutate,
     ::borsh::BorshSerialize,
@@ -38,8 +40,7 @@ pub(crate) trait DefineNeverType:
     ::ref_cast::RefCast,
 )]
 #[repr(transparent)]
-#[arbitrary(bound = "T: DefineNeverType")]
-pub(crate) struct NeverType<T: DefineNeverType>(pub T);
+pub(crate) struct NeverType<T>(pub T);
 
 impl<T: DefineNeverType> Type for NeverType<T> {
     type NonGeneric = Self;
@@ -78,8 +79,7 @@ impl<T: DefineNeverType> TypeNonGenericSized for NeverType<T> {
     ::borsh::BorshSerialize,
     ::borsh::BorshDeserialize,
 )]
-#[arbitrary(bound = "T: DefineNeverType")]
-pub(crate) struct PanicAsNever<T: DefineNeverType>(pub T);
+pub(crate) struct PanicAsNever<T>(pub T);
 
 impl<T: DefineNeverType> Value for PanicAsNever<T> {
     type Type = NeverType<T>;
@@ -97,9 +97,18 @@ impl<T: DefineNeverType> Value for PanicAsNever<T> {
 
     fn generate_value_of_type(
         NeverType(ty): &Self::Type,
+        _: &mut crate::default_mutator::Limit,
         _: &mut mutatis::Context,
     ) -> mutatis::Result<Self> {
         Ok(Self(ty.clone()))
+    }
+
+    fn mutate_without_mutating_type(
+        &mut self,
+        _: &mut crate::default_mutator::Limit,
+        _: &mut mutatis::Candidates<'_>,
+    ) -> mutatis::Result<()> {
+        Ok(())
     }
 
     impl_pointer_value_to_program! {'_, T}

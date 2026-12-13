@@ -6,7 +6,9 @@ use typed_quote::{IntoTokens, ToTokens, quote};
 
 use crate::{
     common_traits::CommonTraits,
+    default_mutator::{DefaultMutateWithNoLimit, GenerateWithNoLimit, Limit, MutateWithNoLimit},
     program::{GeneratingSampleInputs, ProgramContext},
+    simple_enum::impl_mutate_for_simple_enum,
     types::{
         CJsonEither, ExternEither, Type, TypeInProgram, TypeNonGeneric,
         TypeNonGenericIntoTypeWithInto, TypeNonGenericSized, TypeOfOption, TypeSized,
@@ -254,7 +256,7 @@ impl_many!({
 pub(crate) trait Value:
     'static
     + CommonTraits
-    + mutatis::DefaultMutate<DefaultMutate: mutatis::Generate<Self>>
+    + crate::default_mutator::DefaultMutateWithLimit
     + ::borsh::BorshSerialize
     + ::borsh::BorshDeserialize
 {
@@ -269,8 +271,15 @@ pub(crate) trait Value:
 
     fn generate_value_of_type(
         ty: &Self::Type,
+        limit: &mut Limit,
         cx: &mut ::mutatis::Context,
     ) -> ::mutatis::Result<Self>;
+
+    fn mutate_without_mutating_type(
+        &mut self,
+        limit: &mut Limit,
+        mutations: &mut ::mutatis::Candidates<'_>,
+    ) -> ::mutatis::Result<()>;
 
     fn value_to_program(&self, ctx: ProgramContext<'_, '_>) -> impl use<'_, Self> + ValueInProgram;
 }
@@ -616,12 +625,21 @@ impl_many!({
         Debug,
         Clone,
         Copy,
+        PartialEq,
         Arbitrary,
         ::mutatis::Mutate,
         ::borsh::BorshSerialize,
         ::borsh::BorshDeserialize,
     )]
     pub(crate) struct TypeOfFiniteFloat;
+
+    impl MutateWithNoLimit for TypeOfFiniteFloatMutator {}
+    impl GenerateWithNoLimit for TypeOfFiniteFloatMutator {}
+    impl DefaultMutateWithNoLimit for TypeOfFiniteFloat {}
+
+    impl MutateWithNoLimit for FiniteFloatDefaultMutator {}
+    impl GenerateWithNoLimit for FiniteFloatDefaultMutator {}
+    impl DefaultMutateWithNoLimit for Finite<F> {}
 
     impl TypeOfFiniteFloat {
         fn to_ts(&self) -> impl ToTokens + IntoTokens {
@@ -646,9 +664,18 @@ impl_many!({
 
         fn generate_value_of_type(
             TypeOfFiniteFloat {}: &Self::Type,
+            _: &mut Limit,
             cx: &mut mutatis::Context,
         ) -> mutatis::Result<Self> {
             FiniteFloatDefaultMutator.generate(cx)
+        }
+
+        fn mutate_without_mutating_type(
+            &mut self,
+            _: &mut Limit,
+            mutations: &mut mutatis::Candidates<'_>,
+        ) -> mutatis::Result<()> {
+            FiniteFloatDefaultMutator.mutate(mutations, self)
         }
 
         fn value_to_program(&self, ctx: ProgramContext<'_, '_>) -> impl use<'_> + ValueInProgram {
@@ -858,7 +885,6 @@ pub(crate) struct ValueOfExternEither<V: ValueSized> {
     Debug,
     Clone,
     Arbitrary,
-    ::mutatis::Mutate,
     ::borsh::BorshSerialize,
     ::borsh::BorshDeserialize,
 )]
@@ -867,6 +893,15 @@ pub(crate) enum ValueOfOption<V: ValueSized> {
     Some(V),
     None { ty_some: <V as Value>::Type },
 }
+
+impl_mutate_for_simple_enum!({
+    pub(crate) enum ValueOfOption {
+        Some(V),
+        None { ty_some: <V as Value>::Type },
+    }
+    impl_generics![V: ValueSized];
+    type_generics![V];
+});
 
 mod option;
 

@@ -4,6 +4,10 @@ use typed_quote::{IntoTokens, ToTokens, quote};
 
 use crate::{
     common_traits::CommonTraits,
+    default_mutator::{
+        DefaultMutateWithLimit, DefaultMutateWithNoLimit, GenerateWithLimit, GenerateWithNoLimit,
+        MutateWithLimit, MutateWithNoLimit,
+    },
     program::{GeneratingSampleInputs, ProgramContext},
     traits::Trait,
     utils::impl_many,
@@ -202,7 +206,7 @@ impl<'this, TY: TypeNonGeneric, TS: IntoTokens, F: Fn(&'this TY) -> TS> TypeInPr
     }
 }
 
-#[derive(Debug, Clone, Arbitrary, ::borsh::BorshSerialize)]
+#[derive(Debug, Clone, PartialEq, Arbitrary, ::borsh::BorshSerialize)]
 pub(crate) struct Boxed<T>(pub std::boxed::Box<T>);
 
 impl<T: borsh::BorshDeserialize> borsh::BorshDeserialize for Boxed<T> {
@@ -216,8 +220,9 @@ mod boxed_mutate;
 
 pub(crate) trait Type:
     CommonTraits
+    + PartialEq
     + 'static
-    + mutatis::DefaultMutate<DefaultMutate: mutatis::Generate<Self>>
+    + crate::default_mutator::DefaultMutateWithLimit
     + ::borsh::BorshSerialize
     + ::borsh::BorshDeserialize
 {
@@ -294,10 +299,14 @@ macro_rules! define_union_of_raw_types {
             $Variant:ident $variant_body:tt
         ),+ $(,)? }
     ) => {
-        #[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize,)]
+        #[derive(Debug, Clone, Copy, PartialEq, Arbitrary, ::mutatis::Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize,)]
         $vis enum $UnionOfRawTypes {$(
             $Variant,
         )+}
+
+        impl crate::default_mutator::MutateWithNoLimit for <$UnionOfRawTypes as ::mutatis::DefaultMutate>::DefaultMutate {}
+        impl crate::default_mutator::GenerateWithNoLimit for <$UnionOfRawTypes as ::mutatis::DefaultMutate>::DefaultMutate {}
+        impl crate::default_mutator::DefaultMutateWithNoLimit for $UnionOfRawTypes {}
 
         const _: () = {
             impl Type for $UnionOfRawTypes {
@@ -333,6 +342,10 @@ macro_rules! define_union_of_raw_types {
                 $Variant $variant_body,
             )+}
 
+            impl crate::default_mutator::MutateWithNoLimit for ValueOfRawTypesNotFromInputMutator {}
+            impl crate::default_mutator::GenerateWithNoLimit for ValueOfRawTypesNotFromInputMutator {}
+            impl crate::default_mutator::DefaultMutateWithNoLimit for ValueOfRawTypesNotFromInput {}
+
             impl Value for ValueOfRawTypesNotFromInput {
                 type Type = $UnionOfRawTypes;
 
@@ -354,6 +367,7 @@ macro_rules! define_union_of_raw_types {
 
                 fn generate_value_of_type(
                     ty: &Self::Type,
+                    _: &mut crate::default_mutator::Limit,
                     cx: &mut ::mutatis::Context,
                 ) -> ::mutatis::Result<Self> {
                     use mutatis::Generate as _;
@@ -361,6 +375,18 @@ macro_rules! define_union_of_raw_types {
                     match ty {$(
                         $UnionOfRawTypes::$Variant => <assert_ty!$variant_body as ::mutatis::DefaultMutate>::DefaultMutate::default().generate(cx)
                             .map(Self::$Variant),
+                    )+}
+                }
+
+                fn mutate_without_mutating_type(
+                    &mut self,
+                    _: &mut crate::default_mutator::Limit,
+                    mutations: &mut ::mutatis::Candidates<'_>,
+                ) -> ::mutatis::Result<()> {
+                    use mutatis::Mutate as _;
+
+                    match self {$(
+                        Self::$Variant(this) => <assert_ty!$variant_body as ::mutatis::DefaultMutate>::DefaultMutate::default().mutate(mutations, this),
                     )+}
                 }
 
@@ -428,10 +454,14 @@ macro_rules! define_union_of_non_generic_types {
             $Variant:ident($VariantType:ty)
         ),+ $(,)? }
     ) => {
-        #[derive(Debug, Clone, Copy, Arbitrary, ::mutatis::Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
+        #[derive(Debug, Clone, Copy, PartialEq, Arbitrary, ::mutatis::Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
         $vis enum $UnionOfNonGenericTypes {$(
             $Variant($VariantType),
         )+}
+
+        impl crate::default_mutator::MutateWithNoLimit for <$UnionOfNonGenericTypes as ::mutatis::DefaultMutate>::DefaultMutate {}
+        impl crate::default_mutator::GenerateWithNoLimit for <$UnionOfNonGenericTypes as ::mutatis::DefaultMutate>::DefaultMutate {}
+        impl crate::default_mutator::DefaultMutateWithNoLimit for $UnionOfNonGenericTypes {}
 
         const _: () = {
             impl Type for $UnionOfNonGenericTypes {
@@ -467,6 +497,10 @@ macro_rules! define_union_of_non_generic_types {
                 $Variant(<$VariantType as TypeNonGeneric>::ValueNotFromInput),
             )+}
 
+            impl crate::default_mutator::MutateWithNoLimit for ValueOfNonGenericTypesNotFromInputMutator {}
+            impl crate::default_mutator::GenerateWithNoLimit for ValueOfNonGenericTypesNotFromInputMutator {}
+            impl crate::default_mutator::DefaultMutateWithNoLimit for ValueOfNonGenericTypesNotFromInput {}
+
             impl Value for ValueOfNonGenericTypesNotFromInput {
                 type Type = $UnionOfNonGenericTypes;
                 fn ty(&self) -> Self::Type {
@@ -487,11 +521,22 @@ macro_rules! define_union_of_non_generic_types {
 
                 fn generate_value_of_type(
                     ty: &Self::Type,
+                    limit: &mut crate::default_mutator::Limit,
                     cx: &mut ::mutatis::Context,
                 ) -> ::mutatis::Result<Self> {
                     match ty {$(
-                        $UnionOfNonGenericTypes::$Variant(ty) => <_ as Value>::generate_value_of_type(ty, cx)
+                        $UnionOfNonGenericTypes::$Variant(ty) => <_ as Value>::generate_value_of_type(ty, limit, cx)
                             .map(Self::$Variant),
+                    )+}
+                }
+
+                fn mutate_without_mutating_type(
+                    &mut self,
+                    limit: &mut crate::default_mutator::Limit,
+                    mutations: &mut ::mutatis::Candidates<'_>,
+                ) -> ::mutatis::Result<()> {
+                    match self {$(
+                        Self::$Variant(this) => this.mutate_without_mutating_type(limit, mutations),
                     )+}
                 }
 
@@ -552,6 +597,7 @@ define_union_of_non_generic_types!(
     Debug,
     Clone,
     Copy,
+    PartialEq,
     Arbitrary,
     ::mutatis::Mutate,
     ::borsh::BorshSerialize,
@@ -562,6 +608,7 @@ pub(crate) struct CJsonNull;
     Debug,
     Clone,
     Copy,
+    PartialEq,
     Arbitrary,
     ::mutatis::Mutate,
     ::borsh::BorshSerialize,
@@ -572,6 +619,7 @@ pub(crate) struct CJsonFalse;
     Debug,
     Clone,
     Copy,
+    PartialEq,
     Arbitrary,
     ::mutatis::Mutate,
     ::borsh::BorshSerialize,
@@ -582,6 +630,7 @@ pub(crate) struct CJsonTrue;
     Debug,
     Clone,
     Copy,
+    PartialEq,
     Arbitrary,
     ::mutatis::Mutate,
     ::borsh::BorshSerialize,
@@ -592,6 +641,7 @@ pub(crate) struct CJsonEmptyArray;
     Debug,
     Clone,
     Copy,
+    PartialEq,
     Arbitrary,
     ::mutatis::Mutate,
     ::borsh::BorshSerialize,
@@ -652,7 +702,7 @@ impl_many!({
 
 // TODO: deserialize with validation
 /// `Length 1..=12`
-#[derive(Debug, Clone, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
+#[derive(Debug, Clone, PartialEq, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
 pub(crate) struct CJsonTuple<T>(Vec<T>);
 
 impl CJsonTuple<()> {
@@ -667,6 +717,7 @@ mod tuple;
     Debug,
     Clone,
     Copy,
+    PartialEq,
     Arbitrary,
     ::mutatis::Mutate,
     ::borsh::BorshSerialize,
@@ -699,6 +750,16 @@ impl_many!({
             use CJsonEmptyObject as SINGLETON_TYPES;
         }
     }
+
+    impl crate::default_mutator::MutateWithNoLimit
+        for <SINGLETON_TYPES as ::mutatis::DefaultMutate>::DefaultMutate
+    {
+    }
+    impl crate::default_mutator::GenerateWithNoLimit
+        for <SINGLETON_TYPES as ::mutatis::DefaultMutate>::DefaultMutate
+    {
+    }
+    impl crate::default_mutator::DefaultMutateWithNoLimit for SINGLETON_TYPES {}
 
     impl Type for SINGLETON_TYPES {
         type NonGeneric = Self;
@@ -737,9 +798,18 @@ impl_many!({
 
         fn generate_value_of_type(
             ty: &Self::Type,
+            _: &mut crate::default_mutator::Limit,
             _: &mut mutatis::Context,
         ) -> mutatis::Result<Self> {
             Ok(*ty)
+        }
+
+        fn mutate_without_mutating_type(
+            &mut self,
+            _: &mut crate::default_mutator::Limit,
+            _: &mut mutatis::Candidates<'_>,
+        ) -> mutatis::Result<()> {
+            Ok(())
         }
 
         crate::values::impl_pointer_value_to_program! {'_}
@@ -882,6 +952,7 @@ impl RawType for f64 {
     Debug,
     Clone,
     Copy,
+    PartialEq,
     Arbitrary,
     ::mutatis::Mutate,
     ::ref_cast::RefCast,
@@ -889,8 +960,7 @@ impl RawType for f64 {
     ::borsh::BorshDeserialize,
 )]
 #[repr(transparent)]
-#[arbitrary(bound = "T: TypeSized")]
-pub(crate) struct TypeOfSlice<T: TypeSized>(T);
+pub(crate) struct TypeOfSlice<T>(T);
 
 impl<T: TypeSized> From<T> for TypeOfSlice<T> {
     fn from(value: T) -> Self {
@@ -904,6 +974,7 @@ mod type_of_slice;
     Debug,
     Clone,
     Copy,
+    PartialEq,
     Arbitrary,
     ::mutatis::Mutate,
     ::borsh::BorshSerialize,
@@ -915,6 +986,7 @@ pub(crate) struct TypeOfStr;
     Debug,
     Clone,
     Copy,
+    PartialEq,
     Arbitrary,
     ::mutatis::Mutate,
     ::borsh::BorshSerialize,
@@ -922,13 +994,12 @@ pub(crate) struct TypeOfStr;
 )]
 pub(crate) struct TypeOfString;
 
-pub(crate) type ImplTrait<T> = Boxed<<T as Trait>::Types>;
-
 // TODO: should we rename this to TypeOfRefWithElidedLifetime<T> ?
 #[derive(
     Debug,
     Clone,
     Copy,
+    PartialEq,
     Arbitrary,
     ::mutatis::Mutate,
     ::borsh::BorshSerialize,
@@ -936,13 +1007,13 @@ pub(crate) type ImplTrait<T> = Boxed<<T as Trait>::Types>;
     ::ref_cast::RefCast,
 )]
 #[repr(transparent)]
-#[arbitrary(bound = "T: Type")]
-pub(crate) struct TypeOfRef<T: Type>(pub T);
+pub(crate) struct TypeOfRef<T>(pub T);
 
 #[derive(
     Debug,
     Clone,
     Copy,
+    PartialEq,
     Arbitrary,
     ::mutatis::Mutate,
     ::borsh::BorshSerialize,
@@ -950,13 +1021,13 @@ pub(crate) struct TypeOfRef<T: Type>(pub T);
     ::ref_cast::RefCast,
 )]
 #[repr(transparent)]
-#[arbitrary(bound = "T: Type")]
-pub(crate) struct TypeOfBox<T: Type>(T);
+pub(crate) struct TypeOfBox<T>(T);
 
 #[derive(
     Debug,
     Clone,
     Copy,
+    PartialEq,
     Arbitrary,
     ::mutatis::Mutate,
     ::borsh::BorshSerialize,
@@ -964,13 +1035,13 @@ pub(crate) struct TypeOfBox<T: Type>(T);
     ::ref_cast::RefCast,
 )]
 #[repr(transparent)]
-#[arbitrary(bound = "T: Type")]
-pub(crate) struct TypeOfRc<T: Type>(T);
+pub(crate) struct TypeOfRc<T>(T);
 
 #[derive(
     Debug,
     Clone,
     Copy,
+    PartialEq,
     Arbitrary,
     ::mutatis::Mutate,
     ::borsh::BorshSerialize,
@@ -978,8 +1049,7 @@ pub(crate) struct TypeOfRc<T: Type>(T);
     ::ref_cast::RefCast,
 )]
 #[repr(transparent)]
-#[arbitrary(bound = "T: Type")]
-pub(crate) struct TypeOfArc<T: Type>(T);
+pub(crate) struct TypeOfArc<T>(T);
 
 mod pointer;
 
@@ -988,6 +1058,7 @@ mod pointer;
     Debug,
     Clone,
     Copy,
+    PartialEq,
     Arbitrary,
     ::mutatis::Mutate,
     ::borsh::BorshSerialize,
@@ -1002,6 +1073,7 @@ mod array;
     Debug,
     Clone,
     Copy,
+    PartialEq,
     Arbitrary,
     ::mutatis::Mutate,
     ::borsh::BorshSerialize,
@@ -1009,8 +1081,7 @@ mod array;
     ::ref_cast::RefCast,
 )]
 #[repr(transparent)]
-#[arbitrary(bound = "T: TypeSized")]
-pub(crate) struct TypeOfVec<T: TypeSized>(T);
+pub(crate) struct TypeOfVec<T>(T);
 
 impl<T: TypeSized> From<T> for TypeOfVec<T> {
     fn from(value: T) -> Self {
@@ -1024,6 +1095,7 @@ mod type_of_vec;
     Debug,
     Clone,
     Copy,
+    PartialEq,
     Arbitrary,
     ::mutatis::Mutate,
     ::ref_cast::RefCast,
@@ -1037,6 +1109,7 @@ pub(crate) struct CJsonArrayOfIter<T>(T);
     Debug,
     Clone,
     Copy,
+    PartialEq,
     Arbitrary,
     ::mutatis::Mutate,
     ::ref_cast::RefCast,
@@ -1052,6 +1125,7 @@ mod array_or_object_of_iter;
     Debug,
     Clone,
     Copy,
+    PartialEq,
     Arbitrary,
     ::mutatis::Mutate,
     ::borsh::BorshSerialize,
@@ -1062,6 +1136,7 @@ pub(crate) struct CJsonChainArray<T>(T, T);
     Debug,
     Clone,
     Copy,
+    PartialEq,
     Arbitrary,
     ::mutatis::Mutate,
     ::borsh::BorshSerialize,
@@ -1072,6 +1147,7 @@ pub(crate) struct CJsonChainObject<T>(T, T);
     Debug,
     Clone,
     Copy,
+    PartialEq,
     Arbitrary,
     ::mutatis::Mutate,
     ::borsh::BorshSerialize,
@@ -1086,6 +1162,7 @@ mod chain;
     Debug,
     Clone,
     Copy,
+    PartialEq,
     Arbitrary,
     ::mutatis::Mutate,
     ::borsh::BorshSerialize,
@@ -1100,6 +1177,7 @@ pub(crate) struct CJsonEither<T> {
     Debug,
     Clone,
     Copy,
+    PartialEq,
     Arbitrary,
     ::mutatis::Mutate,
     ::borsh::BorshSerialize,
@@ -1116,6 +1194,7 @@ mod either;
     Debug,
     Clone,
     Copy,
+    PartialEq,
     Arbitrary,
     ::mutatis::Mutate,
     ::borsh::BorshSerialize,
@@ -1149,6 +1228,7 @@ impl WrapInnerType for RefInnerType {
     Debug,
     Clone,
     Copy,
+    PartialEq,
     Arbitrary,
     ::mutatis::Mutate,
     ::borsh::BorshSerialize,
@@ -1244,4 +1324,94 @@ impl_many!({
     impl<T: TypeNonGenericSized> TypeNonGenericSized for WRAP_TYPE<T> {
         type ValueNotFromInputSized = Self::ValueNotFromInput;
     }
+});
+
+impl_many!({
+    {
+        {
+            use TypeOfRef as VALUE;
+        }
+        {
+            use TypeOfBox as VALUE;
+        }
+        {
+            use TypeOfRc as VALUE;
+        }
+        {
+            use TypeOfArc as VALUE;
+        }
+        {
+            use TypeOfOption as VALUE;
+        }
+        {
+            use CJsonArrayOfIter as VALUE;
+        }
+        {
+            use CJsonObjectOfIter as VALUE;
+        }
+        {
+            use Tuple as VALUE;
+        }
+        {
+            use TypeOfSlice as VALUE;
+        }
+        {
+            use TypeOfVec as VALUE;
+        }
+        {
+            use crate::never_type::NeverType as VALUE;
+        }
+        {
+            use crate::never_type::PanicAsNever as VALUE;
+        }
+    }
+
+    #[derive(Default)]
+    pub(crate) struct Mutator<T>(T);
+
+    impl<M: MutateWithLimit<V>, V> MutateWithLimit<VALUE<V>> for Mutator<M> {
+        fn mutate_with_limit(
+            &mut self,
+            limit: &mut crate::default_mutator::Limit,
+            mutations: &mut mutatis::Candidates<'_>,
+            value: &mut VALUE<V>,
+        ) -> mutatis::Result<()> {
+            self.0.mutate_with_limit(limit, mutations, &mut value.0)
+        }
+        fn mutation_count_with_limit(
+            &self,
+            limit: &crate::default_mutator::Limit,
+            value: &VALUE<V>,
+            shrink: bool,
+        ) -> Option<u32> {
+            self.0.mutation_count_with_limit(limit, &value.0, shrink)
+        }
+    }
+    impl<M: GenerateWithLimit<V>, V> GenerateWithLimit<VALUE<V>> for Mutator<M> {
+        fn generate_with_limit(
+            &mut self,
+            limit: &mut crate::default_mutator::Limit,
+            context: &mut mutatis::Context,
+        ) -> mutatis::Result<VALUE<V>> {
+            self.0.generate_with_limit(limit, context).map(VALUE)
+        }
+    }
+    impl<V: DefaultMutateWithLimit> DefaultMutateWithLimit for VALUE<V> {
+        type DefaultMutateWithLimit = Mutator<V::DefaultMutateWithLimit>;
+    }
+});
+
+impl_many!({
+    {
+        {
+            use TypeOfStr as TYPE;
+        }
+        {
+            use TypeOfString as TYPE;
+        }
+    }
+
+    impl MutateWithNoLimit for <TYPE as ::mutatis::DefaultMutate>::DefaultMutate {}
+    impl GenerateWithNoLimit for <TYPE as ::mutatis::DefaultMutate>::DefaultMutate {}
+    impl DefaultMutateWithNoLimit for TYPE {}
 });

@@ -16,6 +16,7 @@ use cjson_fuzz::{
     program::NameLowercase,
 };
 use libfuzzer_sys::{fuzz_mutator, fuzz_target, fuzzer_mutate};
+use mutatis::Mutate;
 
 static CARGO_MANIFEST_DIR: LazyLock<OsString> =
     LazyLock::new(|| std::env::var_os("CARGO_MANIFEST_DIR").unwrap());
@@ -30,27 +31,39 @@ thread_local!(
 
 static CARGO_TARGET_LOCK: CargoTargetLock = CargoTargetLock::new();
 
-#[derive(Debug, Arbitrary)]
+#[derive(Debug, Arbitrary, Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
 struct Input {
     seed: u64,
-    name: NameLowercase,
     json_write_source: JsonWriteSource,
+}
+
+const LIMIT: usize = 2usize.pow(10);
+
+fn gen_sample<'a>(
+    name: &'a NameLowercase,
+    json_write_source: &'a JsonWriteSource,
+    session: &mut mutatis::Session,
+) -> Sample<'a> {
+    let mut sample_mutator = SampleMutator {
+        name: &name,
+        json_write_source: &json_write_source,
+        limit: LIMIT,
+    };
+    let sample = session.generate_with(&mut sample_mutator).unwrap();
+
+    sample
 }
 
 fn fuzz_target(
     Input {
         seed,
-        name,
         json_write_source,
     }: Input,
 ) {
+    let name = NameLowercase::my0testcase4json();
     let mut session = mutatis::Session::new().seed(seed);
 
-    let mut sample_mutator = SampleMutator {
-        name: &name,
-        json_write_source: &json_write_source,
-    };
-    let sample = session.generate_with(&mut sample_mutator).unwrap();
+    let sample = gen_sample(&name, &json_write_source, &mut session);
 
     test_sample(sample)
 }
@@ -139,34 +152,31 @@ fn cargo_clean(workspace: impl AsRef<Path>) {
     }
 }
 
-/*
 fuzz_mutator!(|data: &mut [u8], size: usize, max_size: usize, seed: u32| {
-    let bytes = match data.first_chunk::<3>() {
-        Some(b) => *b,
-        // If we don't have enough bytes to mutate ourselves, use the fuzzer's
-        // default mutation strategies.
-        None => return fuzzer_mutate(data, size, max_size),
-    };
+    'err: {
+        let mut input = match ::borsh::from_slice::<Input>(data) {
+            Ok(v) => v,
+            Err(_) => match Input::arbitrary(&mut arbitrary::Unstructured::new(data)) {
+                Ok(v) => v,
+                Err(_) => break 'err,
+            },
+        };
 
-    let mut rgb =
-        ::cjson_fuzz::json_write::Sample::arbitrary_take_rest(arbitrary::Unstructured::new(data));
+        let mut session = mutatis::Session::new()
+            // Use the given mutation seed.
+            .seed(seed.into())
+            // Only perform shrinking mutations if the max result size is less than
+            // the input size.
+            .shrink(max_size < size);
 
-    let mut session = mutatis::Session::new()
-        // Use the given mutation seed.
-        .seed(seed.into())
-        // Only perform shrinking mutations if the max result size is less than
-        // the input size.
-        .shrink(max_size < size);
-
-    // Mutate the methods.
-    if session.mutate(&mut methods).is_ok() {
-        // Serialize the methods back into JSON.
-        let mut data = &mut data[..max_size];
-        if serde_json::to_writer(&mut data, &methods).is_ok() {
-            return data.len();
+        if session.mutate(&mut input).is_ok() {
+            // Serialize the methods back into JSON.
+            let mut data = &mut data[..max_size];
+            if ::borsh::to_writer(&mut data, &input).is_ok() {
+                return data.len();
+            }
         }
     }
 
     fuzzer_mutate(data, size, max_size)
 });
-*/

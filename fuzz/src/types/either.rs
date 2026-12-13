@@ -3,7 +3,9 @@ use std::marker::PhantomData;
 use typed_quote::{IntoTokens, ToTokens, quote};
 
 use crate::{
+    default_mutator::{DefaultMutateWithLimit, GenerateWithLimit, MutateWithLimit},
     program::ProgramContext,
+    simple_enum::impl_mutate_for_simple_enum,
     types::{
         GeneratedGenericType, Type, TypeInProgram, TypeNonGeneric, TypeNonGenericIntoType,
         TypeNonGenericSized, TypeSized,
@@ -33,6 +35,72 @@ impl_many!({
             const VAR_B: &'static dyn ToTokens = &quote!(Right);
         }
     }
+
+    impl<T: DefaultMutateWithLimit> DefaultMutateWithLimit for EITHER<T> {
+        type DefaultMutateWithLimit = EitherTypeMutator<T::DefaultMutateWithLimit>;
+    }
+
+    #[derive(Default)]
+    pub(crate) struct EitherTypeMutator<M> {
+        ty_a: M,
+        ty_b: M,
+    }
+
+    impl<M: MutateWithLimit<T>, T> MutateWithLimit<EITHER<T>> for EitherTypeMutator<M> {
+        fn mutate_with_limit(
+            &mut self,
+            limit: &mut crate::default_mutator::Limit,
+            mutations: &mut mutatis::Candidates<'_>,
+            value: &mut EITHER<T>,
+        ) -> mutatis::Result<()> {
+            () = self
+                .ty_a
+                .mutate_with_limit(limit, mutations, &mut value.ty_a)?;
+            () = self
+                .ty_b
+                .mutate_with_limit(limit, mutations, &mut value.ty_b)?;
+            Ok(())
+        }
+        fn mutation_count_with_limit(
+            &self,
+            limit: &crate::default_mutator::Limit,
+            value: &EITHER<T>,
+            shrink: bool,
+        ) -> Option<u32> {
+            let mut n = 0;
+            n += self
+                .ty_a
+                .mutation_count_with_limit(limit, &value.ty_a, shrink)?;
+            n += self
+                .ty_b
+                .mutation_count_with_limit(limit, &value.ty_b, shrink)?;
+            Some(n)
+        }
+    }
+
+    impl<M: GenerateWithLimit<T>, T> GenerateWithLimit<EITHER<T>> for EitherTypeMutator<M> {
+        fn generate_with_limit(
+            &mut self,
+            limit: &mut crate::default_mutator::Limit,
+            context: &mut mutatis::Context,
+        ) -> mutatis::Result<EITHER<T>> {
+            Ok(EITHER {
+                ty_a: self.ty_a.generate_with_limit(limit, context)?,
+                ty_b: self.ty_b.generate_with_limit(limit, context)?,
+            })
+        }
+    }
+
+    impl_mutate_for_simple_enum!({
+        pub(crate) struct VALUE_EITHER {
+            ty_other: <V as Value>::Type,
+            val: V,
+            is_a: bool,
+        }
+
+        impl_generics![V: ValueSized];
+        type_generics![V];
+    });
 
     pub(crate) struct EitherTypeToProgram<T, TNG> {
         a: T,
@@ -219,6 +287,7 @@ impl_many!({
 
         fn generate_value_of_type(
             EITHER { ty_a, ty_b }: &Self::Type,
+            limit: &mut crate::default_mutator::Limit,
             cx: &mut mutatis::Context,
         ) -> mutatis::Result<Self> {
             let is_a = cx.rng().gen_bool();
@@ -227,9 +296,29 @@ impl_many!({
 
             Ok(Self {
                 ty_other: ty_other.clone(),
-                val: T::generate_value_of_type(ty_this, cx)?,
+                val: T::generate_value_of_type(ty_this, limit, cx)?,
                 is_a,
             })
+        }
+
+        fn mutate_without_mutating_type(
+            &mut self,
+            limit: &mut crate::default_mutator::Limit,
+            mutations: &mut mutatis::Candidates<'_>,
+        ) -> mutatis::Result<()> {
+            if !mutations.shrink() {
+                () = mutations.mutation(|cx| {
+                    *self = Self {
+                        ty_other: self.val.ty(),
+                        val: T::generate_value_of_type(&self.ty_other, limit, cx)?,
+                        is_a: !self.is_a,
+                    };
+
+                    Ok(())
+                })?;
+            }
+
+            self.val.mutate_without_mutating_type(limit, mutations)
         }
 
         impl_pointer_value_to_program! {'_, T}

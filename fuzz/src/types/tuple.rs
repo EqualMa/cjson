@@ -135,14 +135,26 @@ impl<V: ValueSized> Value for CJsonTuple<V> {
 
     fn generate_value_of_type(
         CJsonTuple(ty_els): &Self::Type,
+        limit: &mut crate::default_mutator::Limit,
         cx: &mut mutatis::Context,
     ) -> mutatis::Result<Self> {
         Ok(CJsonTuple(
             ty_els
                 .iter()
-                .map(|ty| V::generate_value_of_type(ty, cx))
+                .map(|ty| V::generate_value_of_type(ty, limit, cx))
                 .collect::<mutatis::Result<Vec<V>>>()?,
         ))
+    }
+
+    fn mutate_without_mutating_type(
+        &mut self,
+        limit: &mut crate::default_mutator::Limit,
+        mutations: &mut mutatis::Candidates<'_>,
+    ) -> mutatis::Result<()> {
+        self.0
+            .iter_mut()
+            .map(|v| V::mutate_without_mutating_type(v, limit, mutations))
+            .collect()
     }
 
     impl_pointer_value_to_program! {'_, V}
@@ -359,13 +371,28 @@ impl<T1: ValueSized, T2: ValueSized> Value for Tuple<(T1, T2)> {
         )))
     }
 
-    fn generate_value_of_type(ty: &Self::Type, cx: &mut mutatis::Context) -> mutatis::Result<Self> {
+    fn generate_value_of_type(
+        ty: &Self::Type,
+        limit: &mut crate::default_mutator::Limit,
+        cx: &mut mutatis::Context,
+    ) -> mutatis::Result<Self> {
         let Tuple((t1, t2)) = ty;
 
         Ok(Self((
-            T1::generate_value_of_type(t1, cx)?,
-            T2::generate_value_of_type(t2, cx)?,
+            T1::generate_value_of_type(t1, limit, cx)?,
+            T2::generate_value_of_type(t2, limit, cx)?,
         )))
+    }
+
+    fn mutate_without_mutating_type(
+        &mut self,
+        limit: &mut crate::default_mutator::Limit,
+        mutations: &mut mutatis::Candidates<'_>,
+    ) -> mutatis::Result<()> {
+        let Tuple((t1, t2)) = self;
+        () = t1.mutate_without_mutating_type(limit, mutations)?;
+        () = t2.mutate_without_mutating_type(limit, mutations)?;
+        Ok(())
     }
 
     impl_pointer_value_to_program! {'_, T1, T2}

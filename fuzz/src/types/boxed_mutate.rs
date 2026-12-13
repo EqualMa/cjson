@@ -1,5 +1,7 @@
 use mutatis::{DefaultMutate, Generate, Mutate};
 
+use crate::default_mutator::{DefaultMutateWithLimit, GenerateWithLimit, MutateWithLimit};
+
 use super::Boxed;
 
 #[derive(Default)]
@@ -29,4 +31,36 @@ impl<T: Generate<V>, V> Generate<Boxed<V>> for BoxedMutator<T> {
     fn generate(&mut self, context: &mut mutatis::Context) -> mutatis::Result<Boxed<V>> {
         self.0.generate(context).map(Boxed::new)
     }
+}
+
+impl<T: MutateWithLimit<V>, V> MutateWithLimit<Boxed<V>> for BoxedMutator<T> {
+    fn mutate_with_limit(
+        &mut self,
+        limit: &mut crate::default_mutator::Limit,
+        mutations: &mut mutatis::Candidates<'_>,
+        value: &mut Boxed<V>,
+    ) -> mutatis::Result<()> {
+        // TODO: acquire limit?
+        self.0.mutate_with_limit(limit, mutations, &mut value.0)
+    }
+    fn mutation_count_with_limit(
+        &self,
+        limit: &crate::default_mutator::Limit,
+        value: &Boxed<V>,
+        shrink: bool,
+    ) -> Option<u32> {
+        self.0.mutation_count_with_limit(limit, &value.0, shrink)
+    }
+}
+impl<T: GenerateWithLimit<V>, V> GenerateWithLimit<Boxed<V>> for BoxedMutator<T> {
+    fn generate_with_limit(
+        &mut self,
+        limit: &mut crate::default_mutator::Limit,
+        context: &mut mutatis::Context,
+    ) -> mutatis::Result<Boxed<V>> {
+        self.0.generate_with_limit(limit, context).map(Boxed::new)
+    }
+}
+impl<T: DefaultMutateWithLimit> DefaultMutateWithLimit for Boxed<T> {
+    type DefaultMutateWithLimit = BoxedMutator<T::DefaultMutateWithLimit>;
 }

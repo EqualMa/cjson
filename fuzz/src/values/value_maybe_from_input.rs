@@ -4,6 +4,7 @@ use typed_quote::{IntoTokens, quote};
 
 use crate::{
     program::ProgramContext,
+    simple_enum::impl_mutate_for_simple_enum,
     types::{Type, TypeInProgram},
     value_from_input::ValueFromInput,
     values::{Value, ValueInProgram, ValueInProgramSized, ValueSized},
@@ -14,24 +15,24 @@ use crate::{
     Debug,
     Clone,
     Arbitrary,
-    ::mutatis::Mutate,
     ::borsh::BorshSerialize,
     ::borsh::BorshDeserialize,
 )]
 #[arbitrary(bound = "V: Value")]
-#[mutatis(default_mutate = false)]
 pub(crate) enum ValueTopLevelMaybeFromInput<V: Value> {
     TopLevelFromInput(ValueFromInput<<<V as Value>::Type as Type>::TopLevelInputType>),
     TopLevelNotFromInput(V),
 }
 
-impl<V: Value> DefaultMutate for ValueTopLevelMaybeFromInput<V> {
-    type DefaultMutate = ValueTopLevelMaybeFromInputMutator<
-        V,
-        <ValueFromInput<<V::Type as Type>::TopLevelInputType> as DefaultMutate>::DefaultMutate,
-        <V as DefaultMutate>::DefaultMutate,
-    >;
-}
+impl_mutate_for_simple_enum!({
+    pub(crate) enum ValueTopLevelMaybeFromInput {
+        TopLevelFromInput(ValueFromInput<<<V as Value>::Type as Type>::TopLevelInputType>),
+        TopLevelNotFromInput(V),
+    }
+
+    impl_generics![V: Value];
+    type_generics![V];
+});
 
 pub(crate) enum ValueToProgram<T, VI, VN> {
     FromInput { ty: T, value: VI },
@@ -182,12 +183,31 @@ impl<V: Value> Value for ValueTopLevelMaybeFromInput<V> {
         }
     }
 
-    fn generate_value_of_type(ty: &Self::Type, cx: &mut mutatis::Context) -> mutatis::Result<Self> {
+    fn generate_value_of_type(
+        ty: &Self::Type,
+        limit: &mut crate::default_mutator::Limit,
+        cx: &mut mutatis::Context,
+    ) -> mutatis::Result<Self> {
         if cx.rng().gen_bool() {
             let ty = <V::Type>::type_into_top_level_input(ty);
             Ok(Self::TopLevelFromInput(ValueFromInput::new(ty)))
         } else {
-            V::generate_value_of_type(ty, cx).map(Self::TopLevelNotFromInput)
+            V::generate_value_of_type(ty, limit, cx).map(Self::TopLevelNotFromInput)
+        }
+    }
+
+    fn mutate_without_mutating_type(
+        &mut self,
+        limit: &mut crate::default_mutator::Limit,
+        mutations: &mut mutatis::Candidates<'_>,
+    ) -> mutatis::Result<()> {
+        match self {
+            ValueTopLevelMaybeFromInput::TopLevelFromInput(v) => {
+                v.mutate_without_mutating_type(limit, mutations)
+            }
+            ValueTopLevelMaybeFromInput::TopLevelNotFromInput(v) => {
+                v.mutate_without_mutating_type(limit, mutations)
+            }
         }
     }
 

@@ -1,8 +1,9 @@
 use arbitrary::Arbitrary;
-use mutatis::Generate;
+use mutatis::{Generate, Mutate};
 use typed_quote::{IntoTokens, ToTokens, quote};
 
 use crate::{
+    default_mutator::{DefaultMutateWithNoLimit, GenerateWithNoLimit, MutateWithNoLimit},
     program::ProgramContext,
     types::{
         Type, TypeNonGeneric, TypeNonGenericIntoTypeWithInto, TypeNonGenericSized,
@@ -18,6 +19,7 @@ use crate::{
     Debug,
     Clone,
     Copy,
+    PartialEq,
     Arbitrary,
     ::mutatis::Mutate,
     ::borsh::BorshSerialize,
@@ -47,9 +49,18 @@ impl Value for bool {
 
     fn generate_value_of_type(
         TypeOfBool {}: &Self::Type,
+        _: &mut crate::default_mutator::Limit,
         cx: &mut mutatis::Context,
     ) -> mutatis::Result<Self> {
-        Self::DefaultMutate::default().generate(cx)
+        <Self as mutatis::DefaultMutate>::DefaultMutate::default().generate(cx)
+    }
+
+    fn mutate_without_mutating_type(
+        &mut self,
+        _: &mut crate::default_mutator::Limit,
+        mutations: &mut mutatis::Candidates<'_>,
+    ) -> mutatis::Result<()> {
+        <Self as mutatis::DefaultMutate>::DefaultMutate::default().mutate(mutations, self)
     }
 
     crate::values::impl_pointer_value_to_program! {'_}
@@ -109,3 +120,11 @@ impl TypeNonGeneric for TypeOfBool {
 impl TypeNonGenericSized for TypeOfBool {
     type ValueNotFromInputSized = Self::ValueNotFromInput;
 }
+
+impl MutateWithNoLimit for TypeOfBoolMutator {}
+impl GenerateWithNoLimit for TypeOfBoolMutator {}
+impl DefaultMutateWithNoLimit for TypeOfBool {}
+
+impl MutateWithNoLimit for ::mutatis::mutators::Bool {}
+impl GenerateWithNoLimit for ::mutatis::mutators::Bool {}
+impl DefaultMutateWithNoLimit for bool {}

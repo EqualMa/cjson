@@ -1,3 +1,4 @@
+mod simple_enum;
 mod utils;
 
 pub mod program;
@@ -15,6 +16,8 @@ mod values;
 mod generic_type;
 mod never_type;
 mod value_from_input;
+
+mod default_mutator;
 
 pub mod json_write;
 

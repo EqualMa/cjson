@@ -3,6 +3,7 @@ use std::borrow::Cow;
 use typed_quote::{IntoTokens, quote};
 
 use crate::{
+    default_mutator::{Limit, MutateWithLimit},
     program::ProgramContext,
     types::{DynTokens, Type, TypeInProgram, TypeNonGeneric, TypeOfOption, WrapInnerType as _},
     values::{
@@ -102,15 +103,40 @@ impl<V: ValueSized> Value for ValueOfOption<V> {
 
     fn generate_value_of_type(
         TypeOfOption(ty_some): &Self::Type,
+        limit: &mut Limit,
         cx: &mut mutatis::Context,
     ) -> mutatis::Result<Self> {
-        Ok(if cx.rng().gen_bool() {
-            Self::Some(V::generate_value_of_type(ty_some, cx)?)
+        let allow_some = limit.acquire().is_ok();
+        Ok(if allow_some && cx.rng().gen_bool() {
+            Self::Some(V::generate_value_of_type(ty_some, limit, cx)?)
         } else {
             Self::None {
                 ty_some: ty_some.clone(),
             }
         })
+    }
+
+    fn mutate_without_mutating_type(
+        &mut self,
+        limit: &mut Limit,
+        mutations: &mut mutatis::Candidates<'_>,
+    ) -> mutatis::Result<()> {
+        let allow_mutation = !limit.limited() || matches!(self, Self::Some(_));
+
+        if allow_mutation {
+            () = mutations.mutation(|cx| {
+                match self {
+                    Self::Some(v) => *self = Self::None { ty_some: v.ty() },
+                    Self::None { ty_some } => {
+                        limit.acquire().expect("already checked allow_mutation");
+                        *self = Self::Some(V::generate_value_of_type(ty_some, limit, cx)?);
+                    }
+                }
+                Ok(())
+            })?;
+        }
+
+        Ok(())
     }
 
     impl_pointer_value_to_program! {'_, V}

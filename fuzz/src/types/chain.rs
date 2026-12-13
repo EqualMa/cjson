@@ -1,6 +1,7 @@
 use typed_quote::{IntoTokens, quote};
 
 use crate::{
+    default_mutator::{DefaultMutateWithLimit, GenerateWithLimit, MutateWithLimit},
     types::{
         Type, TypeInProgram, TypeNonGeneric, TypeNonGenericIntoType, TypeNonGenericSized, TypeSized,
     },
@@ -31,6 +32,50 @@ impl_many!({
             fn type_path() -> impl IntoTokens {
                 quote!(::cjson::values::ChainString)
             }
+        }
+    }
+
+    impl<T: DefaultMutateWithLimit> DefaultMutateWithLimit for CHAIN<T> {
+        type DefaultMutateWithLimit = ChainMutator<T::DefaultMutateWithLimit>;
+    }
+
+    #[derive(Default)]
+    pub(crate) struct ChainMutator<M>(M, M);
+
+    impl<M: MutateWithLimit<T>, T> MutateWithLimit<CHAIN<T>> for ChainMutator<M> {
+        fn mutate_with_limit(
+            &mut self,
+            limit: &mut crate::default_mutator::Limit,
+            mutations: &mut mutatis::Candidates<'_>,
+            value: &mut CHAIN<T>,
+        ) -> mutatis::Result<()> {
+            () = self.0.mutate_with_limit(limit, mutations, &mut value.0)?;
+            () = self.1.mutate_with_limit(limit, mutations, &mut value.1)?;
+            Ok(())
+        }
+        fn mutation_count_with_limit(
+            &self,
+            limit: &crate::default_mutator::Limit,
+            value: &CHAIN<T>,
+            shrink: bool,
+        ) -> Option<u32> {
+            let mut n = 0;
+            n += self.0.mutation_count_with_limit(limit, &value.0, shrink)?;
+            n += self.1.mutation_count_with_limit(limit, &value.1, shrink)?;
+            Some(n)
+        }
+    }
+
+    impl<M: GenerateWithLimit<T>, T> GenerateWithLimit<CHAIN<T>> for ChainMutator<M> {
+        fn generate_with_limit(
+            &mut self,
+            limit: &mut crate::default_mutator::Limit,
+            context: &mut mutatis::Context,
+        ) -> mutatis::Result<CHAIN<T>> {
+            Ok(CHAIN {
+                0: self.0.generate_with_limit(limit, context)?,
+                1: self.1.generate_with_limit(limit, context)?,
+            })
         }
     }
 
@@ -162,11 +207,22 @@ impl_many!({
 
         fn generate_value_of_type(
             CHAIN(a, b): &Self::Type,
+            limit: &mut crate::default_mutator::Limit,
             cx: &mut mutatis::Context,
         ) -> mutatis::Result<Self> {
-            let a = V::generate_value_of_type(a, cx)?;
-            let b = V::generate_value_of_type(b, cx)?;
+            let a = V::generate_value_of_type(a, limit, cx)?;
+            let b = V::generate_value_of_type(b, limit, cx)?;
             Ok(CHAIN(a, b))
+        }
+
+        fn mutate_without_mutating_type(
+            &mut self,
+            limit: &mut crate::default_mutator::Limit,
+            mutations: &mut mutatis::Candidates<'_>,
+        ) -> mutatis::Result<()> {
+            () = self.0.mutate_without_mutating_type(limit, mutations)?;
+            () = self.1.mutate_without_mutating_type(limit, mutations)?;
+            Ok(())
         }
 
         impl_pointer_value_to_program! {'_, V}

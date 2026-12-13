@@ -10,6 +10,7 @@ use crate::{
     },
     never_type::{DefineNeverType, NeverType},
     program::{DefinedArgument, GeneratingSampleInputs, ProgramContext},
+    simple_enum::impl_mutate_for_simple_enum,
     types::{Type, TypeInProgram, TypeSized},
     values::{Value, ValueInProgram, ValueInProgramSized, ValueSized, impl_to_expr_of_pointer},
 };
@@ -21,20 +22,12 @@ pub(crate) trait TypeOfValueFromInput {}
     Debug,
     Clone,
     Arbitrary,
-    ::mutatis::Mutate,
     ::borsh::BorshSerialize,
     ::borsh::BorshDeserialize,
 )]
-#[mutatis(default_mutate = false)]
 #[arbitrary(bound = "T: TypeSized")]
 pub(crate) struct ValueFromInput<T: TypeSized> {
     ty: T,
-}
-
-impl<T: TypeSized<DefaultMutate = DM>, DM: Default + mutatis::Generate<T>> ::mutatis::DefaultMutate
-    for ValueFromInput<T>
-{
-    type DefaultMutate = ValueFromInputMutator<T, DM>;
 }
 
 impl<T: TypeSized> ValueFromInput<T> {
@@ -95,8 +88,20 @@ impl<T: TypeSized> Value for ValueFromInput<T> {
         Ok(Self::new(ty.clone()))
     }
 
-    fn generate_value_of_type(ty: &Self::Type, _: &mut mutatis::Context) -> mutatis::Result<Self> {
+    fn generate_value_of_type(
+        ty: &Self::Type,
+        _: &mut crate::default_mutator::Limit,
+        _: &mut mutatis::Context,
+    ) -> mutatis::Result<Self> {
         Ok(Self::new(ty.clone()))
+    }
+
+    fn mutate_without_mutating_type(
+        &mut self,
+        _: &mut crate::default_mutator::Limit,
+        _: &mut mutatis::Candidates<'_>,
+    ) -> mutatis::Result<()> {
+        Ok(())
     }
 
     crate::values::impl_pointer_value_to_program! {'_, T}
@@ -283,7 +288,6 @@ impl<B: DefineBounds> ValueFromInputOfTraitMaybeSized<B> {
     Debug,
     Clone,
     Arbitrary,
-    ::mutatis::Mutate,
     ::borsh::BorshSerialize,
     ::borsh::BorshDeserialize,
 )]
@@ -343,9 +347,18 @@ impl<T: DefineNeverType> Value for NeverValueFromInput<T> {
 
     fn generate_value_of_type(
         NeverType(ty): &Self::Type,
+        _: &mut crate::default_mutator::Limit,
         _: &mut mutatis::Context,
     ) -> mutatis::Result<Self> {
         Ok(Self::new(ty.clone()))
+    }
+
+    fn mutate_without_mutating_type(
+        &mut self,
+        _: &mut crate::default_mutator::Limit,
+        _: &mut mutatis::Candidates<'_>,
+    ) -> mutatis::Result<()> {
+        Ok(())
     }
 
     crate::values::impl_pointer_value_to_program! {'_, T}
@@ -425,3 +438,37 @@ impl<B: DefineBounds> ValueFromInputOfTraitInputTypes<B> {
         ValueFromInputOfTraitInputTypesToProgram { ty, arg }
     }
 }
+
+const _: () = {
+    use crate::default_mutator::{
+        DefaultMutateWithNoLimit, GenerateWithNoLimit, MutateWithNoLimit,
+    };
+
+    impl_mutate_for_simple_enum!({
+        pub(crate) struct ValueFromInput {
+            ty: T,
+        }
+        impl_generics![T: TypeSized];
+        type_generics![T];
+    });
+
+    impl_mutate_for_simple_enum!({
+        pub(crate) struct NeverValueFromInput {
+            ty: T,
+        }
+        impl_generics![T: DefineNeverType];
+        type_generics![T];
+    });
+
+    impl<B: DefineSizedBounds> MutateWithNoLimit for ValueFromInputOfTraitMutator<B> {}
+    impl<B: DefineSizedBounds> GenerateWithNoLimit for ValueFromInputOfTraitMutator<B> {}
+    impl<B: DefineSizedBounds> DefaultMutateWithNoLimit for ValueFromInputOfTrait<B> {}
+
+    impl<B: DefineBounds> MutateWithNoLimit for ValueFromInputOfTraitMaybeSizedMutator<B> {}
+    impl<B: DefineBounds> GenerateWithNoLimit for ValueFromInputOfTraitMaybeSizedMutator<B> {}
+    impl<B: DefineBounds> DefaultMutateWithNoLimit for ValueFromInputOfTraitMaybeSized<B> {}
+
+    impl<B: DefineBounds> MutateWithNoLimit for ValueFromInputOfTraitInputTypesMutator<B> {}
+    impl<B: DefineBounds> GenerateWithNoLimit for ValueFromInputOfTraitInputTypesMutator<B> {}
+    impl<B: DefineBounds> DefaultMutateWithNoLimit for ValueFromInputOfTraitInputTypes<B> {}
+};

@@ -6,6 +6,7 @@ use proc_macro2::{Ident, Span, TokenStream};
 use typed_quote::{IntoTokens, quote, tokens::IterTokens};
 
 use crate::{
+    default_mutator::{DefaultMutateWithLimit, GenerateWithLimit, Limit},
     generic_type::DefineBounds,
     types::{TypeInProgram, TypeNonGeneric, TypeNonGenericSized},
     utils::impl_many,
@@ -52,6 +53,12 @@ impl ProgramContextOwned {
 pub struct NameLowercase(String);
 
 impl NameLowercase {
+    pub fn my0testcase4json() -> Self {
+        Self("my0testcase4json".into())
+    }
+}
+
+impl NameLowercase {
     const DEFAULT_BYTES_LEN: usize = 8;
 
     pub fn as_str(&self) -> &str {
@@ -96,6 +103,7 @@ impl<'a, 'b> ProgramContext<'a, 'b> {
 }
 
 pub(crate) struct GeneratingSampleInputs<'a> {
+    limit: &'a mut Limit,
     cx: &'a mut mutatis::Context,
     generic_types_made_concrete: &'a mut [Option<GenericTypeMadeConcrete>],
     args_made_concrete: &'a mut [Option<ArgumentMadeConcrete>],
@@ -106,15 +114,14 @@ impl<'a> GeneratingSampleInputs<'a> {
     pub(crate) fn as_mut(&mut self) -> GeneratingSampleInputs<'_> {
         GeneratingSampleInputs {
             cx: self.cx,
+            limit: self.limit,
             generic_types_made_concrete: self.generic_types_made_concrete,
             args_made_concrete: self.args_made_concrete,
             args_contain_unreachable_input: self.args_contain_unreachable_input,
         }
     }
-    pub(crate) fn generate<T: DefaultMutate<DefaultMutate: Generate<T>>>(
-        &mut self,
-    ) -> ::mutatis::Result<T> {
-        T::DefaultMutate::default().generate(self.cx)
+    pub(crate) fn generate<T: DefaultMutateWithLimit>(&mut self) -> ::mutatis::Result<T> {
+        T::DefaultMutateWithLimit::default().generate_with_limit(self.limit, self.cx)
     }
 
     pub(crate) fn generate_sample_generic_type<T: TypeNonGeneric>(
@@ -158,7 +165,7 @@ impl<'a> GeneratingSampleInputs<'a> {
         let arg = &mut self.args_made_concrete[index];
         assert!(arg.is_none(), "argument at {index} was already generated");
 
-        let val = V::generate_value_of_type(ty, self.cx)?;
+        let val = V::generate_value_of_type(ty, self.limit, self.cx)?;
 
         if val.is_unreachable() {
             *self.args_contain_unreachable_input = true;
@@ -295,6 +302,7 @@ impl ProgramContextFinished {
 
     pub(crate) fn sample_inputs(
         &self,
+        limit: &mut Limit,
         cx: &mut mutatis::Context,
         f: impl FnOnce(GeneratingSampleInputs<'_>) -> mutatis::Result<()>,
     ) -> mutatis::Result<SampleInputs> {
@@ -304,6 +312,7 @@ impl ProgramContextFinished {
         let mut args_made_concrete = (0..self.0.args.len()).map(|_| None).collect::<Vec<_>>();
         let mut args_contain_unreachable_input = false;
         () = f(GeneratingSampleInputs {
+            limit,
             cx,
             generic_types_made_concrete: &mut generic_types_made_concrete,
             args_made_concrete: &mut args_made_concrete,

@@ -4,15 +4,17 @@ use arbitrary::Arbitrary;
 use typed_quote::{IntoTokens, ToTokens, quote};
 
 use crate::{
+    default_mutator::{DefaultMutateWithLimit, GenerateWithLimit},
     generic_type::{
-        GenericType, GenericTypeToProgram, InputTypesOfGeneric, InputTypesOfGenericToProgram,
+        GenericType, GenericTypeMutator, GenericTypeToProgram, InputTypesOfGeneric,
+        InputTypesOfGenericToProgram,
     },
     never_type::{DefineNeverType, NeverType},
     program::{GeneratingSampleInputs, ProgramContext},
     types::{
         CJsonArrayOfIter, CJsonChainArray, CJsonChainObject, CJsonChainString, CJsonEither,
-        CJsonEmptyArray, CJsonEmptyObject, CJsonObjectOfIter, CJsonTuple, ExternEither,
-        FiniteFloat, Float, GeneratedGenericType, ImplTrait, Int, JsonLiteral, Tuple, Type,
+        CJsonEmptyArray, CJsonEmptyObject, CJsonObjectOfIter, CJsonTuple, ErasedTypeInProgram,
+        ExternEither, FiniteFloat, Float, GeneratedGenericType, Int, JsonLiteral, Tuple, Type,
         TypeInProgram, TypeNonGeneric, TypeNonGenericIntoType, TypeNonGenericSized, TypeOfArc,
         TypeOfArray, TypeOfBox, TypeOfOption, TypeOfRc, TypeOfRef, TypeOfSlice, TypeOfStr,
         TypeOfString, TypeOfVec, TypeSized,
@@ -23,10 +25,80 @@ use crate::{
         ValueFromInputOfTraitMaybeSizedToProgram, ValueFromInputOfTraitToProgram,
     },
     values::{
-        Value, ValueInProgram, ValueInProgramSized, ValueNotFromInput, ValueNotFromInputSized,
+        ErasedValueInProgram, ErasedValueInProgramSized, Value, ValueInProgram,
+        ValueInProgramSized, ValueNotFromInput, ValueNotFromInputSized,
         ValueNotFromInputSizedToProgram, ValueSized,
     },
 };
+
+#[derive(mutatis::Mutate)]
+enum MyTest {
+    A(u8),
+    B(u16, String),
+    C,
+    D { a: i8, b: u8 },
+}
+
+macro_rules! AssertDefaultMutatorIsZeroSized {
+    ($T:ty) => {
+        $T
+    };
+}
+
+macro_rules! before_mutate {
+    ($EnumName:ident, $self:ident, $limit:ident, $mutations:ident, $value:ident $(,)?) => {
+        #[cfg(trace_fuzz_mutate)]
+        eprintln!("mutating {}", std::any::type_name_of_val($value));
+
+        if $limit.limited() {
+            panic!("mutate");
+            return Ok(());
+        }
+        _ = $limit.acquire();
+    };
+}
+
+#[cfg(trace_fuzz_mutate)]
+fn generate_helper<T>(msg: &str) -> Option<T> {
+    eprintln!("generating {msg} type={}", std::any::type_name::<T>());
+    None
+}
+
+macro_rules! define_simple_enum {
+    (
+        $(#$attr:tt)*
+        $vis:vis enum $EnumName:ident $enum_body:tt
+    ) => {
+        $(#$attr)*
+        $vis enum $EnumName $enum_body
+
+        crate::simple_enum::impl_mutate_for_simple_enum! {{
+            $vis enum $EnumName $enum_body
+            DefaultMutateWrapper![crate::default_mutator::LazyMutator];
+            before_mutate![before_mutate!];
+            before_generate![__before_generate::before_generate!];
+        }}
+    };
+}
+
+#[cfg(test)]
+mod tests;
+
+type ImplTrait<T> = <T as Trait>::Types;
+
+macro_rules! SmartSizedGenerator {
+    ($T:ty) => {
+        crate::utils::mutate::SmartSizedGenerator::<'static, $T>
+    };
+    ($T:ty) => {
+        crate::utils::mutate::SmartSizedGenerator2::<
+            'static,
+            $T,
+            <$T as ::mutatis::DefaultMutate>::DefaultMutate,
+            { size_of::<<$T as ::mutatis::DefaultMutate>::DefaultMutate>() == 0 },
+        >
+    };
+}
 
 pub(crate) trait Trait: 'static + fmt::Debug + Clone + Copy {
     type Types: Type;
@@ -44,12 +116,17 @@ pub(crate) trait TraitSized: Trait<Types = Self::TypesSized, TraitSized = Self> 
     Debug,
     Clone,
     Copy,
+    PartialEq,
     Arbitrary,
     ::mutatis::Mutate,
     ::borsh::BorshSerialize,
     ::borsh::BorshDeserialize,
 )]
 pub(crate) struct CJsonNever;
+
+impl crate::default_mutator::MutateWithNoLimit for CJsonNeverMutator {}
+impl crate::default_mutator::GenerateWithNoLimit for CJsonNeverMutator {}
+impl crate::default_mutator::DefaultMutateWithNoLimit for CJsonNever {}
 
 impl DefineNeverType for CJsonNever {
     fn paren_panic_args(&self) -> impl IntoTokens + ToTokens {
@@ -233,7 +310,7 @@ macro_rules! define_enum_to_program {
                     Self::$Generic(this) => this.generate_sample_inputs(g).map(|v| v.into_owned()),
                     )?
                     $(
-                    Self::$Variant(this) => this.generate_sample_inputs(g).map(|v| <$TypeNonGeneric>::$Variant(v.into_owned())),
+                    Self::$Variant(this) => this.generate_sample_inputs(g).map(|v| <$TypeNonGeneric>::$Variant(Box::new(v.into_owned()))),
                     )*
                 }.map(GeneratedGenericType::Owned)
             }
@@ -359,11 +436,45 @@ macro_rules! define_value_to_program {
     };
 }
 
+macro_rules! define_before_generate {
+    ({$_:tt} $TraitName:ident $LimitedGenerateVariant:ident) => {
+        mod __before_generate {
+            macro_rules! before_generate {
+                ($EnumName:ident, $self:ident, $limit:ident, $cx:ident $_(,)?) => {
+                    #[cfg(trace_fuzz_mutate)]
+                    if let Some(v) = generate_helper(concat!(
+                        "TraitName=",
+                        stringify!($TraitName),
+                        "::",
+                        stringify!($LimitedGenerateVariant),
+                        " EnumName=",
+                        stringify!($EnumName),
+                    )) {
+                        return Ok(v);
+                    }
+
+                    if $limit.acquire().is_err() {
+                        return <_ as GenerateWithLimit<_>>::generate_with_limit(
+                            &mut $self.$LimitedGenerateVariant,
+                            $limit,
+                            $cx,
+                        )
+                        .map(|v| $EnumName::$LimitedGenerateVariant(v.into()));
+                    }
+                };
+            }
+
+            pub(super) use before_generate;
+        }
+    };
+}
+
 macro_rules! define {
     ({
         #[trait_bounds $paren_trait_bounds:tt]
         $(#[trait_sized($TraitNameForSized:ty)])?
         $(#[trait_maybe_sized($TraitNameForMaybeSized:ident)])?
+        #[limited_generate_variant($LimitedGenerateVariant:ident)]
         $vis:vis enum $TraitName:ident {$(
             // $(#$trait_variant_attr:tt)*
             $TraitVariant:ident($VariantType:ty)
@@ -373,6 +484,14 @@ macro_rules! define {
         $vis enum $TraitName {}
 
         const _: () = {
+            define_before_generate! {{$} $TraitName $LimitedGenerateVariant}
+
+            // crate::utils::impl_many! {
+            //     impl<__> LimitedGenerate for each_of![TraitTypes] {
+            //         fn limited_generate(mutator: &mut Self::DefaultMutateWithLimit, cx: &mut mutatis::Context) -> ::mutatis::Result<Self>
+            //     }
+            // }
+
             impl Trait for $TraitName {
                 type Types = TraitTypes;
                 fn trait_bounds() -> impl IntoTokens {
@@ -381,33 +500,14 @@ macro_rules! define {
                 type TraitSized = expand_ty_or![[$($TraitNameForSized)?] Self];
             }
 
-            #[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
-            #[mutatis(default_mutate = false)]
+            define_simple_enum! {
+            #[derive(Debug, Clone, PartialEq, Arbitrary, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
             $vis enum TraitTypes {
                 __Generic(GenericType<$TraitName>),
                 $(
-                $TraitVariant($VariantType),
+                $TraitVariant(Box<$VariantType>),
                 )+
             }
-
-            #[derive(Default)]
-            $vis struct TraitTypesMutatorDefault(Box<TraitTypesMutator<
-                <GenericType<$TraitName> as ::mutatis::DefaultMutate>::DefaultMutate,
-                $(
-                <$VariantType as ::mutatis::DefaultMutate>::DefaultMutate,
-                )+
-            >>);
-
-            crate::utils::wrap_mutator! {
-                |self: TraitTypesMutatorDefault| self.0,
-                ValueType![TraitTypes],
-                |value| value,
-                |value| value,
-                ::core::convert::identity,
-            }
-
-            impl ::mutatis::DefaultMutate for TraitTypes {
-                type DefaultMutate = TraitTypesMutatorDefault;
             }
 
             ident_list! {
@@ -429,7 +529,9 @@ macro_rules! define {
                     match self {
                         Self::__Generic(ty) => TraitTypesToProgram::__Generic(ty.to_program(ctx)),
                         $(
-                        Self::$TraitVariant(ty) => TraitTypesToProgram::$TraitVariant(ty.type_to_program(ctx)),
+                        Self::$TraitVariant(ty) => TraitTypesToProgram::$TraitVariant(
+                            Box::new(ty.type_to_program(ctx)) as Box<dyn ErasedTypeInProgram<ErasedTypeNonGeneric = <$VariantType as Type>::NonGeneric>>
+                        ),
                         )+
                     }
                 }
@@ -441,9 +543,9 @@ macro_rules! define {
                             TraitInputTypes::__Generic(ty) => TraitTypes::__Generic(ty.to_non_input_generic_type()),
                             $(
                             TraitInputTypes::$TraitVariant(ty) => TraitTypes::$TraitVariant(
-                                <$VariantType as Type>::type_from_top_level_input(
+                                Box::new(<$VariantType as Type>::type_from_top_level_input(
                                     ty
-                                )
+                                ))
                             ),
                             )+
                         }
@@ -466,31 +568,13 @@ macro_rules! define {
                 }}
             }
 
-            #[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
-            #[mutatis(default_mutate = false)]
+            define_simple_enum! {
+            #[derive(Debug, Clone, PartialEq, Arbitrary, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
             $vis enum TraitTypesNonGeneric {
                 $(
-                $TraitVariant(<$VariantType as Type>::NonGeneric),
+                $TraitVariant(Box<<$VariantType as Type>::NonGeneric>),
                 )+
             }
-
-            #[derive(Default)]
-            $vis struct TraitTypesNonGenericMutatorDefault(Box<TraitTypesNonGenericMutator<
-                $(
-                <<$VariantType as Type>::NonGeneric as ::mutatis::DefaultMutate>::DefaultMutate,
-                )+
-            >>);
-
-            crate::utils::wrap_mutator! {
-                |self: TraitTypesNonGenericMutatorDefault| self.0,
-                ValueType![TraitTypesNonGeneric],
-                |value| value,
-                |value| value,
-                ::core::convert::identity,
-            }
-
-            impl ::mutatis::DefaultMutate for TraitTypesNonGeneric {
-                type DefaultMutate = TraitTypesNonGenericMutatorDefault;
             }
 
             impl Type for TraitTypesNonGeneric {
@@ -500,18 +584,18 @@ macro_rules! define {
                     fn type_from_top_level_input(ty: &Self::TopLevelInputType) -> Self {
                         match ty {
                             $(
-                            TraitInputTypesNonGeneric::$TraitVariant(ty) => Self::$TraitVariant(
+                            TraitInputTypesNonGeneric::$TraitVariant(ty) => Self::$TraitVariant(Box::new(
                                 <<$VariantType as Type>::NonGeneric as Type>::type_from_top_level_input(ty)
-                            ),
+                            )),
                             )+
                         }
                     }
                     fn type_into_top_level_input(&self) -> Self::TopLevelInputType {
                         match self {
                             $(
-                            Self::$TraitVariant(ty) => TraitInputTypesNonGeneric::$TraitVariant(
+                            Self::$TraitVariant(ty) => TraitInputTypesNonGeneric::$TraitVariant(Box::new(
                                 <<$VariantType as Type>::NonGeneric as Type>::type_into_top_level_input(ty)
-                            ),
+                            )),
                             )+
                         }
                     }
@@ -537,7 +621,9 @@ macro_rules! define {
                 fn type_non_generic_into_type(self) -> TraitTypes {
                     match self {
                         $(
-                        Self::$TraitVariant(ty) => TraitTypes::$TraitVariant(ty.type_non_generic_into_type()),
+                        Self::$TraitVariant(ty) => TraitTypes::$TraitVariant(
+                            Box::new(ty.type_non_generic_into_type())
+                        ),
                         )+
                     }
                 }
@@ -549,8 +635,8 @@ macro_rules! define {
                 }
             }
 
-            #[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
-            #[mutatis(default_mutate = false)]
+            define_simple_enum! {
+            #[derive(Debug, Clone, Arbitrary, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
             $vis enum ValueMaybeFromInputOfTraitTypes {
                 __FromInput(
                     expand_if_else! {
@@ -561,105 +647,42 @@ macro_rules! define {
                 ),
                 // $($VariantNever(ValueFromInput<>),)?
                 $(
-                $TraitVariant(<$VariantType as Type>::ValueMaybeFromInput),
+                $TraitVariant(Box<<$VariantType as Type>::ValueMaybeFromInput>),
                 )+
             }
-
-            #[derive(Default)]
-            $vis struct ValueMaybeFromInputOfTraitTypesMutatorDefault(Box<
-                ValueMaybeFromInputOfTraitTypesMutator<
-                    <expand_if_else! {
-                        [$($TraitNameForSized)?] // missing $TraitNameForSized means $TraitName is Sized
-                        {ValueFromInputOfTraitMaybeSized<$TraitName>}
-                        {ValueFromInputOfTrait<$TraitName>}
-                    } as ::mutatis::DefaultMutate>::DefaultMutate,
-                    $(
-                    <<$VariantType as Type>::ValueMaybeFromInput as ::mutatis::DefaultMutate>::DefaultMutate,
-                    )+
-                >
-            >);
-
-            crate::utils::wrap_mutator! {
-                |self: ValueMaybeFromInputOfTraitTypesMutatorDefault| self.0,
-                ValueType![ValueMaybeFromInputOfTraitTypes],
-                |value| value,
-                |value| value,
-                ::core::convert::identity,
-            }
-
-            impl ::mutatis::DefaultMutate for ValueMaybeFromInputOfTraitTypes {
-                type DefaultMutate = ValueMaybeFromInputOfTraitTypesMutatorDefault;
             }
 
             expand_if_else! { [$($TraitNameForSized)?] {
+                define_simple_enum! {
                 // $TraitName might not be Sized
-                #[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
-                #[mutatis(default_mutate = false)]
-                $vis enum TraitInputTypes {
+                #[derive(Debug, Clone, PartialEq, Arbitrary, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
+                    $vis enum TraitInputTypes {
                     __Generic(InputTypesOfGeneric<$TraitName>),
                     $(
                     $TraitVariant(<$VariantType as Type>::TopLevelInputType),
                     )+
                 }
-
-                #[derive(Default)]
-                $vis struct TraitInputTypesMutatorDefault(Box<TraitInputTypesMutator<
-                    <InputTypesOfGeneric<$TraitName> as ::mutatis::DefaultMutate>::DefaultMutate,
-                    $(
-                    <<$VariantType as Type>::TopLevelInputType as ::mutatis::DefaultMutate>::DefaultMutate,
-                    )+
-                >>);
-
-                crate::utils::wrap_mutator! {
-                    |self: TraitInputTypesMutatorDefault| self.0,
-                    ValueType![TraitInputTypes],
-                    |value| value,
-                    |value| value,
-                    ::core::convert::identity,
                 }
 
-                impl ::mutatis::DefaultMutate for TraitInputTypes {
-                    type DefaultMutate = TraitInputTypesMutatorDefault;
-                }
-
-                #[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
-                #[mutatis(default_mutate = false)]
-                $vis enum TraitInputTypesNonGeneric {
+                define_simple_enum! {
+                #[derive(Debug, Clone, PartialEq, Arbitrary, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
+                    $vis enum TraitInputTypesNonGeneric {
                     $(
                     $TraitVariant(
+                        Box<
                         <
                             <$VariantType as Type>::TopLevelInputType
                             as TypeSized
                         >::NonGenericSized
+                        >
                     ),
                     )+
                 }
-
-                #[derive(Default)]
-                $vis struct TraitInputTypesNonGenericMutatorDefault(Box<TraitInputTypesNonGenericMutator<
-                    $(
-                    <<
-                        <$VariantType as Type>::TopLevelInputType
-                        as TypeSized
-                    >::NonGenericSized as ::mutatis::DefaultMutate>::DefaultMutate,
-                    )+
-                >>);
-
-                crate::utils::wrap_mutator! {
-                    |self: TraitInputTypesNonGenericMutatorDefault| self.0,
-                    ValueType![TraitInputTypesNonGeneric],
-                    |value| value,
-                    |value| value,
-                    ::core::convert::identity,
                 }
 
-                impl ::mutatis::DefaultMutate for TraitInputTypesNonGeneric {
-                    type DefaultMutate = TraitInputTypesNonGenericMutatorDefault;
-                }
-
-                #[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
-                #[mutatis(default_mutate = false)]
-                $vis enum ValueMaybeFromInputOfTraitInputTypes {
+                define_simple_enum! {
+                #[derive(Debug, Clone, Arbitrary, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
+                    $vis enum ValueMaybeFromInputOfTraitInputTypes {
                     __FromInput(ValueFromInputOfTraitInputTypes<$TraitName>),
                     // $($VariantNever(ValueFromInput<>),)?
                     $(
@@ -671,61 +694,18 @@ macro_rules! define {
                     ),
                     )+
                 }
-
-                #[derive(Default)]
-                $vis struct ValueMaybeFromInputOfTraitInputTypesMutatorDefault(Box<ValueMaybeFromInputOfTraitInputTypesMutator<
-                    <ValueFromInputOfTraitInputTypes<$TraitName> as ::mutatis::DefaultMutate>::DefaultMutate,
-                    $(
-                    <<
-                        <$VariantType as Type>::TopLevelInputType
-                        as TypeSized
-                    >::ValueMaybeFromInputSized as ::mutatis::DefaultMutate>::DefaultMutate,
-                    )+
-                >>);
-
-                crate::utils::wrap_mutator! {
-                    |self: ValueMaybeFromInputOfTraitInputTypesMutatorDefault| self.0,
-                    ValueType![ValueMaybeFromInputOfTraitInputTypes],
-                    |value| value,
-                    |value| value,
-                    ::core::convert::identity,
                 }
 
-                impl ::mutatis::DefaultMutate for ValueMaybeFromInputOfTraitInputTypes {
-                    type DefaultMutate = ValueMaybeFromInputOfTraitInputTypesMutatorDefault;
-                }
-
-                #[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
-                #[mutatis(default_mutate = false)]
-                $vis enum ValueNotFromInputOfTraitInputTypesNonGeneric {$(
-                    $TraitVariant(
+                define_simple_enum! {
+                #[derive(Debug, Clone, Arbitrary, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
+                    $vis enum ValueNotFromInputOfTraitInputTypesNonGeneric {$(
+                    $TraitVariant(Box<
                         <<
                             <$VariantType as Type>::TopLevelInputType
                             as TypeSized
                         >::NonGenericSized as TypeNonGenericSized>::ValueNotFromInputSized
-                    ),
+                    >),
                 )+}
-
-                #[derive(Default)]
-                $vis struct ValueNotFromInputOfTraitInputTypesNonGenericMutatorDefault(Box<ValueNotFromInputOfTraitInputTypesNonGenericMutator<
-                    $(
-                    <<<
-                        <$VariantType as Type>::TopLevelInputType
-                        as TypeSized
-                    >::NonGenericSized as TypeNonGenericSized>::ValueNotFromInputSized as ::mutatis::DefaultMutate>::DefaultMutate,
-                    )+
-                >>);
-
-                crate::utils::wrap_mutator! {
-                    |self: ValueNotFromInputOfTraitInputTypesNonGenericMutatorDefault| self.0,
-                    ValueType![ValueNotFromInputOfTraitInputTypesNonGeneric],
-                    |value| value,
-                    |value| value,
-                    ::core::convert::identity,
-                }
-
-                impl ::mutatis::DefaultMutate for ValueNotFromInputOfTraitInputTypesNonGeneric {
-                    type DefaultMutate = ValueNotFromInputOfTraitInputTypesNonGenericMutatorDefault;
                 }
 
                 ident_list! {
@@ -755,7 +735,9 @@ macro_rules! define {
                         match self {
                             Self::__Generic(ty) => TraitInputTypesToProgram::__Generic(ty.to_program(ctx)),
                             $(
-                            Self::$TraitVariant(ty) => TraitInputTypesToProgram::$TraitVariant(ty.type_to_program(ctx)),
+                            Self::$TraitVariant(ty) => TraitInputTypesToProgram::$TraitVariant(
+                                Box::new(ty.type_to_program(ctx)) as Box<dyn ErasedTypeInProgram<ErasedTypeNonGeneric = _>>
+                            ),
                             )+
                         }
                     }
@@ -830,6 +812,7 @@ macro_rules! define {
 
                     fn generate_value_of_type(
                         ty: &Self::Type,
+                        limit: &mut crate::default_mutator::Limit,
                         cx: &mut ::mutatis::Context,
                     ) -> ::mutatis::Result<Self> {
                         match ty {
@@ -837,7 +820,20 @@ macro_rules! define {
                                 ValueFromInputOfTraitInputTypes::new(ty.clone())
                             )),
                             $(
-                            TraitInputTypes::$TraitVariant(ty) => Value::generate_value_of_type(ty, cx).map(Self::$TraitVariant),
+                            TraitInputTypes::$TraitVariant(ty) => Value::generate_value_of_type(ty, limit, cx).map(Self::$TraitVariant),
+                            )+
+                        }
+                    }
+
+                    fn mutate_without_mutating_type(
+                        &mut self,
+                        limit: &mut crate::default_mutator::Limit,
+                        mutations: &mut ::mutatis::Candidates,
+                    ) -> ::mutatis::Result<()> {
+                        match self {
+                            Self::__FromInput(_) => Ok(()),
+                            $(
+                            Self::$TraitVariant(val) => val.mutate_without_mutating_type(limit, mutations),
                             )+
                         }
                     }
@@ -863,7 +859,9 @@ macro_rules! define {
                         match self {
                             Self::__FromInput(val) => ValueMaybeFromInputOfTraitInputTypesToProgram::__FromInput(val.to_program(ctx)),
                             $(
-                            Self::$TraitVariant(val) => ValueMaybeFromInputOfTraitInputTypesToProgram::$TraitVariant(val.value_sized_to_program(ctx)),
+                            Self::$TraitVariant(val) => ValueMaybeFromInputOfTraitInputTypesToProgram::$TraitVariant(
+                                Box::new(val.value_sized_to_program(ctx)) as Box<dyn ErasedValueInProgramSized>
+                            ),
                             )+
                         }
                     }
@@ -872,27 +870,46 @@ macro_rules! define {
                     type Type = TraitInputTypesNonGeneric;
                     fn ty(&self) -> Self::Type {
                         match self { $(
-                            Self::$TraitVariant(val) => TraitInputTypesNonGeneric::$TraitVariant(val.ty()),
+                            Self::$TraitVariant(val) => TraitInputTypesNonGeneric::$TraitVariant(Box::new(val.ty())),
                         )+ }
                     }
 
                     fn arbitrary_value_of_type(ty: &<Self as Value>::Type, u: &mut ::arbitrary::Unstructured<'_>) -> ::arbitrary::Result<Self> {
                         match ty {
                             $(
-                            TraitInputTypesNonGeneric::$TraitVariant(ty) => Value::arbitrary_value_of_type(ty, u)
-                                .map(Self::$TraitVariant),
+                            TraitInputTypesNonGeneric::$TraitVariant(ty) => <<<
+                                <$VariantType as Type>::TopLevelInputType
+                                as TypeSized
+                            >::NonGenericSized as TypeNonGenericSized>::ValueNotFromInputSized as Value>::arbitrary_value_of_type(ty, u)
+                                .map(Box::new).map(Self::$TraitVariant),
                             )+
                         }
                     }
 
                     fn generate_value_of_type(
                         ty: &Self::Type,
+                        limit: &mut crate::default_mutator::Limit,
                         cx: &mut ::mutatis::Context,
                     ) -> ::mutatis::Result<Self> {
                         match ty {
                             $(
-                            TraitInputTypesNonGeneric::$TraitVariant(ty) => Value::generate_value_of_type(ty, cx)
-                                .map(Self::$TraitVariant),
+                            TraitInputTypesNonGeneric::$TraitVariant(ty) => <<<
+                                <$VariantType as Type>::TopLevelInputType
+                                as TypeSized
+                            >::NonGenericSized as TypeNonGenericSized>::ValueNotFromInputSized as Value>::generate_value_of_type(ty, limit, cx)
+                                .map(Box::new).map(Self::$TraitVariant),
+                            )+
+                        }
+                    }
+
+                    fn mutate_without_mutating_type(
+                        &mut self,
+                        limit: &mut crate::default_mutator::Limit,
+                        mutations: &mut ::mutatis::Candidates,
+                    ) -> ::mutatis::Result<()> {
+                        match self {
+                            $(
+                            Self::$TraitVariant(val) => val.mutate_without_mutating_type(limit, mutations),
                             )+
                         }
                     }
@@ -928,123 +945,6 @@ macro_rules! define {
                                 let serde = val.to_serde_expr().into_token_stream2();
                                 ValueNotFromInputSizedToProgram { ty, expr, serde }
                             },
-                        )+}
-                    }
-                }
-
-                #[cfg(remove)]
-                #[derive(Debug, Clone, Arbitrary)]
-                $vis enum TraitTypesNonGenericInputTypes {
-                    $(
-                    $TraitVariant(
-                        <
-                            <$VariantType as Type>::NonGeneric
-                            as TypeNonGeneric
-                        >::TopLevelInputTypeNonGeneric
-                    ),
-                    )+
-                }
-
-                #[cfg(remove)]
-                #[derive(Debug, Clone, Arbitrary)]
-                $vis enum ValueOfTraitTypesNonGenericInputTypes {
-                    $(
-                    $TraitVariant(
-                        <<
-                            <$VariantType as Type>::NonGeneric
-                            as TypeNonGeneric
-                        >::TopLevelInputTypeNonGeneric as TypeNonGenericSized>::ValueNotFromInputSized
-                    ),
-                    )+
-                }
-
-                #[cfg(remove)]
-                impl Type for TraitTypesNonGenericInputTypes {
-                    crate::types::impl_type_for_non_generic! {}
-                    crate::types::impl_type_for_sized! {}
-                }
-                #[cfg(remove)]
-                impl TypeSized for TraitTypesNonGenericInputTypes {
-                    type ValueMaybeFromInputSized = Self::ValueMaybeFromInput;
-                    type NonGenericSized = Self::NonGeneric;
-                }
-                #[cfg(remove)]
-                impl TypeNonGeneric for TraitTypesNonGenericInputTypes {
-                    type ValueNotFromInput = ValueOfTraitTypesNonGenericInputTypes;
-                    fn type_non_generic_to_into_tokens(&self) -> impl IntoTokens {
-                        match self {
-                            $(
-                            Self::$TraitVariant(ty) => ty.type_non_generic_to_into_tokens().into_token_stream2(),
-                            )+
-                        }
-                    }
-                    type TopLevelInputTypeNonGeneric = Self::TopLevelInputType;
-                }
-                #[cfg(remove)]
-                impl TypeNonGenericSized for TraitTypesNonGenericInputTypes {
-                    type ValueNotFromInputSized = Self::ValueNotFromInput;
-                }
-
-                #[cfg(remove)]
-                impl TypeNonGenericIntoType<Self> for TraitTypesNonGenericInputTypes {
-                    fn type_non_generic_into_type(self) -> Self {
-                        self
-                    }
-                }
-
-                #[cfg(remove)]
-                impl Value for ValueOfTraitTypesNonGenericInputTypes {
-                    type Type = TraitTypesNonGenericInputTypes;
-                    fn ty(&self) -> Self::Type {
-                        match self {$(
-                            Self::$TraitVariant(val) => TraitTypesNonGenericInputTypes::$TraitVariant(val.ty()),
-                        )+}
-                    }
-
-                    fn arbitrary_value_of_type(ty: &<Self as Value>::Type, u: &mut ::arbitrary::Unstructured<'_>) -> ::arbitrary::Result<Self> {
-                        match ty {
-                            $(
-                            TraitTypesNonGenericInputTypes::$TraitVariant(ty) => Value::arbitrary_value_of_type(ty, u)
-                                .map(Self::$TraitVariant),
-                            )+
-                        }
-                    }
-                    fn value_to_serde(&self, ctx: &mut ProgramContext) -> impl use<'_> + IntoTokens {
-                        match self {$(
-                            Self::$TraitVariant(val) => val.value_to_serde(ctx).into_token_stream2(),
-                        )+}
-                    }
-
-                    crate::values::impl_pointer_value_to_program! {'_}
-                }
-
-                #[cfg(remove)]
-                impl ValueSized for ValueOfTraitTypesNonGenericInputTypes {
-                    type TypeSized = Self::Type;
-                    fn value_to_program(&self, ctx: &mut ProgramContext) -> impl use<'_> + IntoTokens {
-                        match self {$(
-                            Self::$TraitVariant(val) => val.value_to_program(ctx).into_token_stream2(),
-                        )+}
-                    }
-                }
-
-                #[cfg(remove)]
-                impl ValueNotFromInput for ValueOfTraitTypesNonGenericInputTypes {
-                    type TypeNonGeneric = Self::Type;
-                    fn is_unreachable(&self) -> bool {
-                        match self {$(
-                            Self::$TraitVariant(val) => val.is_unreachable(),
-                        )+}
-                    }
-                    crate::values::impl_pointer_value_not_from_input_to_into_tokens! {}
-                }
-
-                #[cfg(remove)]
-                impl ValueNotFromInputSized for ValueOfTraitTypesNonGenericInputTypes {
-                    type TypeNonGenericSized = Self::TypeNonGeneric;
-                    fn value_not_from_input_to_into_tokens(&self) -> impl IntoTokens {
-                        match self {$(
-                            Self::$TraitVariant(val) => val.value_not_from_input_to_into_tokens().into_token_stream2(),
                         )+}
                     }
                 }
@@ -1093,7 +993,9 @@ macro_rules! define {
                             Self::__FromInput(this) => ValueMaybeFromInputOfTraitTypesToProgram::__FromInput(this.to_program(ctx)),
                             $(
                             Self::$TraitVariant(this) => ValueMaybeFromInputOfTraitTypesToProgram::$TraitVariant(
-                                this.value_to_program(ctx)
+                                Box::new(
+                                    this.value_to_program(ctx)
+                                ) as Box<dyn ErasedValueInProgram>
                             ),
                             )+
                         }}
@@ -1101,7 +1003,9 @@ macro_rules! define {
                             Self::__FromInput(this) => ValueMaybeFromInputOfTraitTypesToProgram::__FromInput(this.to_program(ctx)),
                             $(
                             Self::$TraitVariant(this) => ValueMaybeFromInputOfTraitTypesToProgram::$TraitVariant(
-                                this.value_sized_to_program(ctx)
+                                Box::new(
+                                    this.value_sized_to_program(ctx)
+                                ) as Box<dyn ErasedValueInProgramSized>
                             ),
                             )+
                         }}
@@ -1117,7 +1021,9 @@ macro_rules! define {
                             val.ty().clone()
                         ),
                         $(
-                        Self::$TraitVariant(val) => TraitTypes::$TraitVariant(val.ty()),
+                        Self::$TraitVariant(val) => TraitTypes::$TraitVariant(
+                            Box::new(val.ty())
+                        ),
                         )+
                     }
                 }
@@ -1132,13 +1038,14 @@ macro_rules! define {
                             }
                         )),
                         $(
-                        TraitTypes::$TraitVariant(ty) => Value::arbitrary_value_of_type(ty, u).map(Self::$TraitVariant),
+                        TraitTypes::$TraitVariant(ty) => <<$VariantType as Type>::ValueMaybeFromInput as Value>::arbitrary_value_of_type(ty, u).map(Box::new).map(Self::$TraitVariant),
                         )+
                     }
                 }
 
                 fn generate_value_of_type(
                     ty: &Self::Type,
+                    limit: &mut crate::default_mutator::Limit,
                     cx: &mut ::mutatis::Context,
                 ) -> ::mutatis::Result<Self> {
                     match ty {
@@ -1150,7 +1057,20 @@ macro_rules! define {
                             }
                         )),
                         $(
-                        TraitTypes::$TraitVariant(ty) => Value::generate_value_of_type(ty, cx).map(Self::$TraitVariant),
+                        TraitTypes::$TraitVariant(ty) => <<$VariantType as Type>::ValueMaybeFromInput as Value>::generate_value_of_type(ty, limit, cx).map(Box::new).map(Self::$TraitVariant),
+                        )+
+                    }
+                }
+
+                fn mutate_without_mutating_type(
+                    &mut self,
+                    limit: &mut crate::default_mutator::Limit,
+                    mutations: &mut ::mutatis::Candidates,
+                ) -> ::mutatis::Result<()> {
+                    match self {
+                        Self::__FromInput(_) => Ok(()),
+                        $(
+                        Self::$TraitVariant(val) => val.mutate_without_mutating_type(limit, mutations),
                         )+
                     }
                 }
@@ -1160,56 +1080,51 @@ macro_rules! define {
                 }
             }
 
-            #[derive(Debug, Clone, Arbitrary, ::mutatis::Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
-            #[mutatis(default_mutate = false)]
+            define_simple_enum! {
+            #[derive(Debug, Clone, Arbitrary, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
             $vis enum ValueNotFromInputOfTraitTypesNonGeneric {$(
-                $TraitVariant(<<$VariantType as Type>::NonGeneric as TypeNonGeneric>::ValueNotFromInput),
+                $TraitVariant(Box<<<$VariantType as Type>::NonGeneric as TypeNonGeneric>::ValueNotFromInput>),
             )+}
-
-            #[derive(Default)]
-            $vis struct ValueNotFromInputOfTraitTypesNonGenericMutatorDefault(Box<ValueNotFromInputOfTraitTypesNonGenericMutator<
-                $(
-                <<<$VariantType as Type>::NonGeneric as TypeNonGeneric>::ValueNotFromInput as ::mutatis::DefaultMutate>::DefaultMutate,
-                )+
-            >>);
-
-            crate::utils::wrap_mutator! {
-                |self: ValueNotFromInputOfTraitTypesNonGenericMutatorDefault| self.0,
-                ValueType![ValueNotFromInputOfTraitTypesNonGeneric],
-                |value| value,
-                |value| value,
-                ::core::convert::identity,
-            }
-
-            impl ::mutatis::DefaultMutate for ValueNotFromInputOfTraitTypesNonGeneric {
-                type DefaultMutate = ValueNotFromInputOfTraitTypesNonGenericMutatorDefault;
             }
 
             impl Value for ValueNotFromInputOfTraitTypesNonGeneric {
                 type Type = TraitTypesNonGeneric;
                 fn ty(&self) -> Self::Type {
                     match self {$(
-                        Self::$TraitVariant(val) => TraitTypesNonGeneric::$TraitVariant(val.ty()),
+                        Self::$TraitVariant(val) => TraitTypesNonGeneric::$TraitVariant(Box::new(val.ty())),
                     )+}
                 }
 
                 fn arbitrary_value_of_type(ty: &<Self as Value>::Type, u: &mut ::arbitrary::Unstructured<'_>) -> ::arbitrary::Result<Self> {
                     match ty {
                         $(
-                        TraitTypesNonGeneric::$TraitVariant(ty) => Value::arbitrary_value_of_type(ty, u)
-                            .map(Self::$TraitVariant),
+                        TraitTypesNonGeneric::$TraitVariant(ty) => <<<$VariantType as Type>::NonGeneric as TypeNonGeneric>::ValueNotFromInput as Value>::arbitrary_value_of_type(ty, u)
+                            .map(Box::new).map(Self::$TraitVariant),
                         )+
                     }
                 }
 
                 fn generate_value_of_type(
                     ty: &Self::Type,
+                    limit: &mut crate::default_mutator::Limit,
                     cx: &mut ::mutatis::Context,
                 ) -> ::mutatis::Result<Self> {
                     match ty {
                         $(
-                        TraitTypesNonGeneric::$TraitVariant(ty) => Value::generate_value_of_type(ty, cx)
-                            .map(Self::$TraitVariant),
+                        TraitTypesNonGeneric::$TraitVariant(ty) => <<<$VariantType as Type>::NonGeneric as TypeNonGeneric>::ValueNotFromInput as Value>::generate_value_of_type(ty, limit, cx)
+                            .map(Box::new).map(Self::$TraitVariant),
+                        )+
+                    }
+                }
+
+                fn mutate_without_mutating_type(
+                    &mut self,
+                    limit: &mut crate::default_mutator::Limit,
+                    mutations: &mut ::mutatis::Candidates,
+                ) -> ::mutatis::Result<()> {
+                    match self {
+                        $(
+                        Self::$TraitVariant(val) => val.mutate_without_mutating_type(limit, mutations),
                         )+
                     }
                 }
@@ -1245,7 +1160,9 @@ macro_rules! define {
                         [$($TraitNameForSized)?] // missing $TraitNameForSized means $TraitName is Sized
                         {
                             match self {$(
-                                Self::$TraitVariant(val) => ValueNotFromInputOfTraitTypesNonGenericToProgram::$TraitVariant(val.value_not_from_input_to_program()),
+                                Self::$TraitVariant(val) => ValueNotFromInputOfTraitTypesNonGenericToProgram::$TraitVariant(
+                                    Box::new(val.value_not_from_input_to_program()) as Box<dyn ErasedValueInProgram>
+                                ),
                             )+}
                         }
                         {
@@ -1306,6 +1223,7 @@ macro_rules! define {
     ({
         #[sized($TraitNameForSized:ident)]
         #[trait_bounds($($trait_bounds:tt)+)]
+        #[limited_generate_variant($LimitedGenerateVariant:ident)]
         $vis:vis enum $TraitName:ident {$(
             $(#[$not_sized:ident])?
             $TraitVariant:ident($VariantType:ty)
@@ -1315,6 +1233,7 @@ macro_rules! define {
         define! { @filter_out_not_sized {
             #[trait_bounds($($trait_bounds)+)]
             #[trait_maybe_sized($TraitName)]
+            #[limited_generate_variant($LimitedGenerateVariant)]
             $vis enum $TraitNameForSized
         } {$(
             $(#[$not_sized])?
@@ -1324,6 +1243,7 @@ macro_rules! define {
         define! {{
             #[trait_bounds(?Sized + ::cjson_fuzz_tests::TypeFromInput + $($trait_bounds)+)]
             #[trait_sized($TraitNameForSized)]
+            #[limited_generate_variant($LimitedGenerateVariant)]
             $vis enum $TraitName {$(
                 $TraitVariant($VariantType),
             )+}
@@ -1346,6 +1266,7 @@ define!({
     // Types that implement ToJson
     #[sized(SizedToJson)]
     #[trait_bounds(::cjson::ToJson + ::serde_core::Serialize)]
+    #[limited_generate_variant(ByCopy)]
     pub(crate) enum ToJson {
         ByCopy(ImplTrait<ToJsonByCopyIntoJson>),
         Rc(TypeOfRc<ImplTrait<ToJson>>),
@@ -1370,6 +1291,7 @@ define!({
 define!({
     #[sized(SizedToJsonArray)]
     #[trait_bounds(::cjson::ser::ToJsonArray + ::serde_core::Serialize)]
+    #[limited_generate_variant(ByCopy)]
     pub(crate) enum ToJsonArray {
         ByCopy(ImplTrait<ToJsonArrayByCopyIntoJson>),
         Rc(TypeOfRc<ImplTrait<ToJsonArray>>),
@@ -1387,6 +1309,7 @@ define!({
 define!({
     #[sized(SizedToJsonObject)]
     #[trait_bounds(::cjson::ser::ToJsonObject + ::serde_core::Serialize)]
+    #[limited_generate_variant(ByCopy)]
     pub(crate) enum ToJsonObject {
         ByCopy(ImplTrait<ToJsonObjectByCopyIntoJson>),
         Rc(TypeOfRc<ImplTrait<ToJsonObject>>),
@@ -1400,6 +1323,7 @@ define!({
 define!({
     #[sized(SizedToJsonString)]
     #[trait_bounds(::cjson::ser::ToJsonString + ::serde_core::Serialize)]
+    #[limited_generate_variant(String)]
     pub(crate) enum ToJsonString {
         ByCopy(ImplTrait<ToJsonStringByCopyIntoJson>),
         #[not_sized]
@@ -1412,6 +1336,7 @@ define!({
 
 define!({
     #[trait_bounds(::cjson::ser::ToJsonByCopyIntoJson + ::serde_core::Serialize)]
+    #[limited_generate_variant(Int)]
     pub(crate) enum ToJsonByCopyIntoJson {
         CJsonNever(NeverType<CJsonNever>),
         Bool(<bool as Value>::Type),
@@ -1428,6 +1353,7 @@ define!({
 
 define!({
     #[trait_bounds(::cjson::ser::ToJsonByCopyIntoJson<JsonKind = ::cjson::ser::json_kinds::Array> + ::serde_core::Serialize)]
+    #[limited_generate_variant(EmptyArray)]
     pub(crate) enum ToJsonArrayByCopyIntoJson {
         EmptyArray(CJsonEmptyArray),
         Ref(TypeOfRef<ImplTrait<ToJsonArray>>),
@@ -1436,6 +1362,7 @@ define!({
 
 define!({
     #[trait_bounds(::cjson::ser::ToJsonByCopyIntoJson<JsonKind = ::cjson::ser::json_kinds::Object> + ::serde_core::Serialize)]
+    #[limited_generate_variant(EmptyObject)]
     pub(crate) enum ToJsonObjectByCopyIntoJson {
         EmptyObject(CJsonEmptyObject),
         Ref(TypeOfRef<ImplTrait<ToJsonObject>>),
@@ -1461,6 +1388,7 @@ impl TraitSized for ToJsonStringByCopyIntoJson {
 
 define!({
     #[trait_bounds(::cjson::ser::IntoJson + ::serde_core::Serialize)]
+    #[limited_generate_variant(ByCopy)]
     pub(crate) enum IntoJson {
         ByCopy(ImplTrait<ToJsonByCopyIntoJson>),
         Box(TypeOfBox<ImplTrait<IntoJson>>),
@@ -1483,6 +1411,7 @@ define!({
 
 define!({
     #[trait_bounds(::cjson::ser::IntoJsonArray + ::serde_core::Serialize)]
+    #[limited_generate_variant(ByCopy)]
     pub(crate) enum IntoJsonArray {
         ByCopy(ImplTrait<ToJsonArrayByCopyIntoJson>),
         Box(TypeOfBox<ImplTrait<IntoJsonArray>>),
@@ -1498,6 +1427,7 @@ define!({
 
 define!({
     #[trait_bounds(::cjson::ser::IntoJsonObject + ::serde_core::Serialize)]
+    #[limited_generate_variant(ByCopy)]
     pub(crate) enum IntoJsonObject {
         ByCopy(ImplTrait<ToJsonObjectByCopyIntoJson>),
         Box(TypeOfBox<ImplTrait<IntoJsonObject>>),
@@ -1510,6 +1440,7 @@ define!({
 
 define!({
     #[trait_bounds(::cjson::ser::IntoJsonString + ::serde_core::Serialize)]
+    #[limited_generate_variant(ByCopy)]
     pub(crate) enum IntoJsonString {
         ByCopy(ImplTrait<ToJsonStringByCopyIntoJson>),
         Box(TypeOfBox<ImplTrait<IntoJsonString>>),
@@ -1560,6 +1491,7 @@ impl TraitSized for SizedRefImplIntoJson {
 
 define!({
     #[trait_bounds(IntoIterator<Item: ::cjson::ser::IntoJson> + ::serde_core::Serialize)]
+    #[limited_generate_variant(Vec)]
     pub(crate) enum IntoIteratorItemImplIntoJson {
         Array(TypeOfArray<ImplTrait<IntoJson>>),
         Vec(TypeOfVec<ImplTrait<IntoJson>>),
@@ -1573,6 +1505,7 @@ define!({
 
 define!({
     #[trait_bounds(IntoIterator<Item: ::cjson::ser::IntoJsonKeyColonValue> + ::serde_core::Serialize)]
+    #[limited_generate_variant(Vec)]
     pub(crate) enum IntoIteratorItemImplIntoJsonKeyColonValue {
         Array(TypeOfArray<ImplTrait<IntoJsonKeyColonValue>>),
         Vec(TypeOfVec<ImplTrait<IntoJsonKeyColonValue>>),
@@ -1584,6 +1517,7 @@ define!({
 
 define!({
     #[trait_bounds(::cjson::ser::IntoJsonKeyColonValue + ::serde_core::Serialize)]
+    #[limited_generate_variant(Tuple2)]
     pub(crate) enum IntoJsonKeyColonValue {
         Tuple2(Tuple<(ImplTrait<IntoJsonString>, ImplTrait<IntoJson>)>),
     }

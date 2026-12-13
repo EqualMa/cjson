@@ -1,5 +1,7 @@
 use mutatis::{DefaultMutate, Generate, Mutate, mutators as m};
 
+use crate::default_mutator::{DefaultMutateWithNoLimit, GenerateWithNoLimit, MutateWithNoLimit};
+
 use super::ArrayLen;
 
 impl DefaultMutate for ArrayLen {
@@ -29,3 +31,7 @@ impl Generate<ArrayLen> for ArrayLenMutator {
             .map(|v| ArrayLen(v as _))
     }
 }
+
+impl MutateWithNoLimit for ArrayLenMutator {}
+impl GenerateWithNoLimit for ArrayLenMutator {}
+impl DefaultMutateWithNoLimit for ArrayLen {}

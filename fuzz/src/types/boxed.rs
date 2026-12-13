@@ -123,8 +123,20 @@ impl<T: Value> Value for Boxed<T> {
         T::arbitrary_value_of_type(ty, u).map(Boxed::new)
     }
 
-    fn generate_value_of_type(ty: &Self::Type, cx: &mut mutatis::Context) -> mutatis::Result<Self> {
-        T::generate_value_of_type(ty, cx).map(Boxed::new)
+    fn generate_value_of_type(
+        ty: &Self::Type,
+        limit: &mut crate::default_mutator::Limit,
+        cx: &mut mutatis::Context,
+    ) -> mutatis::Result<Self> {
+        T::generate_value_of_type(ty, limit, cx).map(Boxed::new)
+    }
+
+    fn mutate_without_mutating_type(
+        &mut self,
+        limit: &mut crate::default_mutator::Limit,
+        mutations: &mut mutatis::Candidates<'_>,
+    ) -> mutatis::Result<()> {
+        self.0.mutate_without_mutating_type(limit, mutations)
     }
 
     fn value_to_program(&self, ctx: ProgramContext<'_, '_>) -> impl use<'_, T> + ValueInProgram {
