@@ -37,7 +37,7 @@ struct Input {
     json_write_source: JsonWriteSource,
 }
 
-const LIMIT: usize = 2usize.pow(10);
+const LIMIT: usize = 2usize.pow(8);
 
 fn gen_sample<'a>(
     name: &'a NameLowercase,

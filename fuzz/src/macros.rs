@@ -550,7 +550,7 @@ pub(crate) struct MacroJsonRuntimeValue {
     value: ValueWithConstLimit<
         //
         <<traits::IntoJson as Trait>::Types as Type>::ValueMaybeFromInput,
-        { 2usize.pow(10) },
+        { 2usize.pow(8) },
     >,
     gen_as_type: bool,
 }
