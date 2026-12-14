@@ -149,7 +149,7 @@ pub(crate) trait ErasedValueInProgram {
     fn erased_generate_sample_inputs(&self, g: GeneratingSampleInputs<'_>) -> mutatis::Result<()>;
 }
 
-pub(crate) trait ErasedValueInProgramSized {
+pub(crate) trait ErasedValueInProgramSized: ErasedValueInProgram {
     fn erased_to_expr(&self) -> TokenStream;
 }
 
