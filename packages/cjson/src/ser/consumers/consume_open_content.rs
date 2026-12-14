@@ -241,7 +241,7 @@ impl_many!({
             kvs: impl IntoIterator<Item: crate::ser::IntoJsonKeyColonValue>,
             (): <Self::ConsumeJsonKind as JsonKindContains>::Contains<json_kinds::Object>,
         ) -> Output![Consumed<json_kinds::Object, Self>, W] {
-            // ["key_frag_quote_colon_value,"key_frag_quote_colon_value,"key_frag_quote_colon_value
+            // {"key_frag_quote_colon_value,"key_frag_quote_colon_value,"key_frag_quote_colon_value
             debug_assert!(!*self.started);
             de_async_move!(async move {
                 let mut kvs = kvs.into_iter();
@@ -249,7 +249,9 @@ impl_many!({
                     return last_expr!(Consumed::ASSERT_OBJECT);
                 };
 
-                () = await_try!(self.writer.x_consume_text_chunk("[\"")); // TODO: ConsumeStringOpenFragment
+                *self.started = true;
+
+                () = await_try!(self.writer.x_consume_text_chunk("{\"")); // TODO: ConsumeStringOpenFragment
                 () = await_try!(self.writer.x_write_key_frag_quote_colon_value(first));
 
                 () = await_try!(self.writer.x_write_comma_kvs(kvs));
