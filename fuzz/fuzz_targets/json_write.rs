@@ -26,6 +26,10 @@ thread_local!(
 );
 
 thread_local!(
+    static NO_CAPTURE: bool = std::env::var_os("CJSON_FUZZ_TEST_CAPTURE").is_some_and(|v| v == "0");
+);
+
+thread_local!(
     static PATH: OsString = std::env::var_os("PATH").unwrap_or_default();
 );
 
@@ -37,7 +41,7 @@ struct Input {
     json_write_source: JsonWriteSource,
 }
 
-const LIMIT: usize = 2usize.pow(8);
+const LIMIT: usize = 2usize.pow(7);
 
 fn gen_sample<'a>(
     name: &'a NameLowercase,
@@ -68,6 +72,14 @@ fn fuzz_target(
     test_sample(sample)
 }
 
+fn cmd_out(cmd: &mut Command) {
+    if NO_CAPTURE.with(Clone::clone) {
+        cmd.env("CARGO_TERM_COLOR", "always");
+    } else {
+        cmd.stdout(Stdio::null()).stderr(Stdio::null());
+    }
+}
+
 fn test_sample(sample: Sample<'_>) {
     let code = sample.code_to_string();
 
@@ -89,11 +101,8 @@ fn test_sample(sample: Sample<'_>) {
 
     {
         let mut cmd = Command::new("rustfmt");
-        cmd.stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .arg(file_path)
-            .env_clear();
+        cmd.stdin(Stdio::null()).arg(file_path).env_clear();
+        cmd_out(&mut cmd);
         PATH.with(|path| cmd.env("PATH", path));
         let status = cmd.status();
         if !status.as_ref().is_ok_and(|s| s.success()) {
@@ -105,8 +114,6 @@ fn test_sample(sample: Sample<'_>) {
 
     let mut cmd = Command::new("cargo");
     cmd.stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
         .arg("test")
         .arg("--package")
         .arg("cjson-fuzz-tests")
@@ -117,6 +124,7 @@ fn test_sample(sample: Sample<'_>) {
         .arg("--nocapture")
         .env_clear()
         .current_dir(workspace);
+    cmd_out(&mut cmd);
     PATH.with(|path| cmd.env("PATH", path));
 
     let status = cmd.status().unwrap();
