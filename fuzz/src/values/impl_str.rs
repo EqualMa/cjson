@@ -166,6 +166,8 @@ impl ValueInProgram for StringToProgram<'_> {
         &self,
         _: crate::program::GeneratingSampleInputs<'_>,
     ) -> mutatis::Result<()> {
+        #[cfg(trace_fuzz_mutate)]
+        eprintln!("StringToProgram::generate_sample_inputs");
         Ok(())
     }
 }

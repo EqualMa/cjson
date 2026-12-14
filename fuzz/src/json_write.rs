@@ -87,7 +87,13 @@ impl SampleTyped<()> {
 
         let ctx = ctx.finish();
 
-        let gen_sample_inputs = |cx: &mut _| {
+        let mut i = 0;
+        let mut gen_sample_inputs = |cx: &mut _| {
+            i += 1;
+            if cfg!(trace_fuzz_mutate) {
+                eprintln!("generating {i} sample inputs");
+            }
+
             let ref mut limit = limit.clone();
             ctx.sample_inputs(limit, cx, |g| json_in_program.generate_sample_inputs(g))
         };

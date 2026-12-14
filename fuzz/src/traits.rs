@@ -280,6 +280,7 @@ macro_rules! define_enum_to_program {
         TypeNonGeneric { $TypeNonGeneric:ty }
         tts[$({$Variant:ident $($bounds:tt)*})*]
         ident_list[$($Ident:ident)*]
+        TraitNameForTrace $TraitNameForTrace:ident
     ) => {
         $(#$attr)*
         $vis enum $EnumName <$($Ident : $($bounds)*,)*> {
@@ -305,6 +306,8 @@ macro_rules! define_enum_to_program {
                 &'a self,
                 g: GeneratingSampleInputs<'g>,
             ) -> mutatis::Result<GeneratedGenericType<'a, 'g, Self::TypeNonGeneric>> {
+                #[cfg(trace_fuzz_mutate)]
+                eprintln!(concat!("TypeInProgram::generate_sample_inputs for ", stringify!($TraitNameForTrace), " ", stringify!($EnumName)));
                 match self {
                     $(
                     Self::$Generic(this) => this.generate_sample_inputs(g).map(|v| v.into_owned()),
@@ -326,6 +329,7 @@ macro_rules! define_value_to_program {
         $(Sized $Sized:tt)?
         tts[$({$Variant:ident $($bounds:tt)*})*]
         ident_list[$($Ident:ident)*]
+        TraitNameForTrace $TraitNameForTrace:ident
     ) => {
         $(#$attr)*
         $vis enum $EnumName <$($Ident : $($bounds)*,)*> {
@@ -408,14 +412,39 @@ macro_rules! define_value_to_program {
             }
 
             fn generate_sample_inputs(&self, g: GeneratingSampleInputs<'_>) -> mutatis::Result<()> {
-                match self {
+                #[cfg(trace_fuzz_mutate)]
+                eprintln!(
+                    concat!("ValueInProgram::generate_sample_inputs for ", stringify!($TraitNameForTrace), " ", stringify!($EnumName), "::{}::<{}>"),
+                    match self {
+                        $(
+                        Self::$FromInput(_) => stringify!($FromInput),
+                        )?
+                        $(
+                        Self::$Variant(_) => stringify!($Variant),
+                        )*
+                    },
+                    match self {
+                        $(
+                        Self::$FromInput(val) => ::core::any::type_name_of_val(val),
+                        )?
+                        $(
+                        Self::$Variant(val) => ::core::any::type_name_of_val(val),
+                        )*
+                    },
+                );
+                let res = match self {
                     $(
                     Self::$FromInput(this) => this.generate_sample_inputs(g),
                     )?
                     $(
                     Self::$Variant(this) => this.generate_sample_inputs(g),
                     )*
-                }
+                };
+
+                #[cfg(trace_fuzz_mutate)]
+                eprintln!("ValueInProgram::generate_sample_inputs done");
+
+                res
             }
         }
 
@@ -520,6 +549,7 @@ macro_rules! define {
                     }
                     TypeNonGeneric { TraitTypesNonGeneric }
                 }
+                append { TraitNameForTrace $TraitName }
             }
 
             impl Type for TraitTypes {
@@ -726,6 +756,7 @@ macro_rules! define {
                         }
                         TypeNonGeneric { TraitInputTypesNonGeneric }
                     }
+                    append { TraitNameForTrace $TraitName }
                 }
 
                 impl Type for TraitInputTypes {
@@ -851,6 +882,7 @@ macro_rules! define {
                         }
                         Sized {}
                     }
+                    append { TraitNameForTrace $TraitName }
                 }
 
                 impl ValueSized for ValueMaybeFromInputOfTraitInputTypes {
@@ -962,6 +994,7 @@ macro_rules! define {
                                 __FromInput(ValueFromInputOfTraitMaybeSizedToProgram<$TraitName>)
                             }
                         }
+                        append { TraitNameForTrace $TraitName }
                     }
                 }
                 {
@@ -975,6 +1008,7 @@ macro_rules! define {
                             }
                             Sized {}
                         }
+                        append { TraitNameForTrace $TraitName }
                     }
                 }
             }
@@ -1143,6 +1177,7 @@ macro_rules! define {
                         prepend {
                             $vis enum ValueNotFromInputOfTraitTypesNonGenericToProgram
                         }
+                        append { TraitNameForTrace $TraitName }
                     }
                 }
                 {}
