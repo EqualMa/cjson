@@ -1848,3 +1848,6 @@ pub struct ConsumeArrayItemsAppendCommaIfNotEmpty<W>(pub W);
 
 pub struct ConsumeObjectKvsPrependCommaIfNotEmpty<W>(pub W);
 pub struct ConsumeObjectKvsAppendCommaIfNotEmpty<W>(pub W);
+
+#[cfg(test)]
+mod test_chunks;

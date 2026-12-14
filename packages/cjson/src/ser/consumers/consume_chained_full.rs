@@ -160,3 +160,6 @@ impl_many!({
         }
     });
 });
+
+#[cfg(test)]
+mod test;
