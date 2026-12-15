@@ -92,7 +92,7 @@ impl<B: DefineBounds> TypeInProgram for GenericTypeToProgram<B> {
 }
 
 impl<B: DefineBounds> GenericType<B> {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             bounds: PhantomData,
         }

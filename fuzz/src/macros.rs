@@ -611,3 +611,6 @@ impl StringLiteral {
 }
 
 mod maybe_with_trailing_punct;
+
+#[cfg(test)]
+mod tests;

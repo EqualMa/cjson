@@ -53,6 +53,10 @@ impl ProgramContextOwned {
 pub struct NameLowercase(String);
 
 impl NameLowercase {
+    pub fn test0() -> Self {
+        Self("test0".into())
+    }
+
     pub fn my0testcase4json() -> Self {
         Self("my0testcase4json".into())
     }
