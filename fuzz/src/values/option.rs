@@ -3,7 +3,7 @@ use std::borrow::Cow;
 use typed_quote::{IntoTokens, quote};
 
 use crate::{
-    default_mutator::{Limit, MutateWithLimit},
+    default_mutator::Limit,
     program::ProgramContext,
     types::{DynTokens, Type, TypeInProgram, TypeNonGeneric, TypeOfOption, WrapInnerType as _},
     values::{
@@ -134,6 +134,10 @@ impl<V: ValueSized> Value for ValueOfOption<V> {
                 }
                 Ok(())
             })?;
+        }
+
+        if let Self::Some(v) = self {
+            () = v.mutate_without_mutating_type(limit, mutations)?;
         }
 
         Ok(())
