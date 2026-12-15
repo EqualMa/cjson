@@ -18,6 +18,8 @@ use cjson_fuzz::{
 use libfuzzer_sys::{fuzz_mutator, fuzz_target, fuzzer_mutate};
 use mutatis::Mutate;
 
+const RUST_MIN_STACK: &str = "16777216";
+
 static CARGO_MANIFEST_DIR: LazyLock<OsString> =
     LazyLock::new(|| std::env::var_os("CARGO_MANIFEST_DIR").unwrap());
 
@@ -123,6 +125,7 @@ fn test_sample(sample: Sample<'_>) {
         .arg("--")
         .arg("--nocapture")
         .env_clear()
+        .env("RUST_MIN_STACK", RUST_MIN_STACK)
         .current_dir(workspace);
     cmd_out(&mut cmd);
     PATH.with(|path| cmd.env("PATH", path));
