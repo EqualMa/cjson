@@ -168,17 +168,12 @@ impl<V: ValueSized> Value for ValueOfSlice<V> {
         limit: &mut crate::default_mutator::Limit,
         cx: &mut mutatis::Context,
     ) -> mutatis::Result<Self> {
-        let len = if limit.limited() {
-            ArrayLen::new(0).unwrap()
-        } else {
-            <ArrayLen as ::mutatis::DefaultMutate>::DefaultMutate::default().generate(cx)?
-        };
-        let ty_array = TypeOfArray(ty_item.clone(), len);
+        let values = Self::generate_values(ty_item, limit.clone(), cx)?;
 
-        let val_array =
-            ValueOfArrayTopLevelNotFromInput::<V>::generate_value_of_type(&ty_array, limit, cx)?;
-
-        Ok(val_array.into())
+        Ok(Self {
+            ty_item: ty_item.clone(),
+            values,
+        })
     }
 
     fn mutate_without_mutating_type(
@@ -232,10 +227,18 @@ impl<V: ValueNotFromInputSized> ValueNotFromInput for ValueOfSlice<V> {
 impl<V: ValueSized> ValueOfSlice<V> {
     pub(crate) fn generate_values(
         ty_item: &V::Type,
-        limit: &mut crate::default_mutator::Limit,
+        limit: crate::default_mutator::Limit,
         cx: &mut mutatis::Context,
     ) -> mutatis::Result<Vec<V>> {
-        Self::generate_value_of_type(TypeOfSlice::<V::Type>::ref_cast(ty_item), limit, cx)
-            .map(|this| this.values)
+        let len = if limit.limited() {
+            ArrayLen::new(0).unwrap()
+        } else {
+            <ArrayLen as ::mutatis::DefaultMutate>::DefaultMutate::default().generate(cx)?
+        };
+
+        let values =
+            ValueOfArrayTopLevelNotFromInput::<V>::generate_values(ty_item, len, limit, cx)?;
+
+        Ok(values)
     }
 }

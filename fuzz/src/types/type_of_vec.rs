@@ -179,7 +179,7 @@ impl<V: ValueSized> Value for ValueOfVec<V> {
     ) -> mutatis::Result<Self> {
         Ok(Self {
             ty_item: ty_item.clone(),
-            values: Self::generate_values(ty_item, limit, cx)?,
+            values: Self::generate_values(ty_item, limit.clone(), cx)?,
         })
     }
 
@@ -236,15 +236,16 @@ impl<V: ValueNotFromInputSized> ValueNotFromInputSized for ValueOfVec<V> {
 impl<V: ValueSized> ValueOfVec<V> {
     pub(crate) fn generate_values(
         ty_item: &V::Type,
-        limit: &mut crate::default_mutator::Limit,
+        mut limit: crate::default_mutator::Limit,
         cx: &mut mutatis::Context,
     ) -> mutatis::Result<Vec<V>> {
-        if limit.limited() {
+        if limit.acquire().is_err() {
             return Ok(Vec::new());
         }
 
         std::iter::from_fn(|| {
             if cx.rng().gen_bool() {
+                let ref mut limit = limit.clone();
                 Some(V::generate_value_of_type(ty_item, limit, cx))
             } else {
                 None

@@ -50,7 +50,7 @@ impl_many!({
                             }
 
                             // ty_item was mutated
-                            value.values = VALUES::generate_values(&**ty_item, limit, cx)?;
+                            value.values = VALUES::generate_values(&**ty_item, limit.clone(), cx)?;
 
                             Ok(())
                         },
@@ -72,7 +72,7 @@ impl_many!({
         ) -> mutatis::Result<VALUES<V>> {
             let ty_item = self.ty_item.generate_with_limit(limit, cx)?;
 
-            let values = VALUES::generate_values(&ty_item, limit, cx)?;
+            let values = VALUES::generate_values(&ty_item, limit.clone(), cx)?;
 
             Ok(VALUES { ty_item, values })
         }
@@ -84,9 +84,11 @@ impl_many!({
             limit: &mut crate::default_mutator::Limit,
             mutations: &mut Candidates<'_>,
         ) -> ::mutatis::Result<()> {
+            let mut limit = limit.clone();
+            _ = limit.acquire();
             ::mutatis::mutators::vec(MutateWithoutMutatingType {
                 ty: &self.ty_item,
-                limit,
+                limit: &limit,
             })
             .mutate(mutations, &mut self.values)
         }
@@ -96,19 +98,19 @@ impl_many!({
 /// Will decrease cloned limit when generate;
 struct MutateWithoutMutatingType<'a, T = ()> {
     ty: T,
-    limit: &'a mut crate::default_mutator::Limit,
+    limit: &'a crate::default_mutator::Limit,
 }
 
 impl<V: Value, T> Mutate<V> for MutateWithoutMutatingType<'_, T> {
     fn mutate(&mut self, mutations: &mut Candidates<'_>, value: &mut V) -> mutatis::Result<()> {
-        value.mutate_without_mutating_type(self.limit, mutations)
+        let ref mut limit = self.limit.clone();
+        value.mutate_without_mutating_type(limit, mutations)
     }
 }
 
 impl<V: Value> Generate<V> for MutateWithoutMutatingType<'_, &'_ V::Type> {
     fn generate(&mut self, context: &mut mutatis::Context) -> mutatis::Result<V> {
         let ref mut limit = self.limit.clone();
-        _ = limit.acquire();
         V::generate_value_of_type(self.ty, limit, context)
     }
 }

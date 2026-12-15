@@ -189,6 +189,23 @@ impl<T: TypeInProgram, V: ValueInProgramSized> ValueInProgramSized for ValueOfAr
     }
 }
 
+impl<V: ValueSized> ValueOfArrayTopLevelNotFromInput<V> {
+    pub(crate) fn generate_values(
+        ty_item: &V::Type,
+        ArrayLen(array_len): ArrayLen,
+        mut limit: crate::default_mutator::Limit,
+        cx: &mut mutatis::Context,
+    ) -> mutatis::Result<Vec<V>> {
+        _ = limit.acquire();
+        let mut values = vec![];
+        while values.len() < array_len {
+            let ref mut limit = limit.clone();
+            values.push(V::generate_value_of_type(ty_item, limit, cx)?);
+        }
+        Ok(values)
+    }
+}
+
 impl<V: ValueSized> Value for ValueOfArrayTopLevelNotFromInput<V> {
     type Type = TypeOfArray<V::Type>;
 
@@ -213,21 +230,13 @@ impl<V: ValueSized> Value for ValueOfArrayTopLevelNotFromInput<V> {
     }
 
     fn generate_value_of_type(
-        TypeOfArray(ty_item, ArrayLen(array_len)): &Self::Type,
+        TypeOfArray(ty_item, array_len): &Self::Type,
         limit: &mut crate::default_mutator::Limit,
         cx: &mut mutatis::Context,
     ) -> mutatis::Result<Self> {
         Ok(ValueOfArrayTopLevelNotFromInput {
             ty_item: ty_item.clone(),
-            values: {
-                _ = limit.acquire();
-
-                let mut values = vec![];
-                while values.len() < *array_len {
-                    values.push(V::generate_value_of_type(ty_item, limit, cx)?);
-                }
-                values
-            },
+            values: Self::generate_values(ty_item, *array_len, limit.clone(), cx)?,
         })
     }
 
@@ -236,7 +245,10 @@ impl<V: ValueSized> Value for ValueOfArrayTopLevelNotFromInput<V> {
         limit: &mut crate::default_mutator::Limit,
         mutations: &mut mutatis::Candidates<'_>,
     ) -> mutatis::Result<()> {
+        let mut limit = limit.clone();
+        _ = limit.acquire();
         for value in &mut self.values {
+            let ref mut limit = limit.clone();
             () = value.mutate_without_mutating_type(limit, mutations)?;
         }
 
