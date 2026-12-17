@@ -173,7 +173,7 @@ impl<T: AnythingInProgram> SampleTyped<T> {
         let json_write_source = self.json_in_program.to_tokens();
 
         let ts = quote!(
-            #![recursion_limit = "256"]
+            #![recursion_limit = "1024"]
             fn #fn_name #fn_sig {
                 let json_from_serde = #serde_json_value;
                 let json_from_cjson = ::cjson::json_to_string!(#json_write_source);

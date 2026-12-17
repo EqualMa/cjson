@@ -22,3 +22,6 @@ mod default_mutator;
 pub mod json_write;
 
 pub mod fuzz_helpers;
+
+#[cfg(test)]
+mod tests;

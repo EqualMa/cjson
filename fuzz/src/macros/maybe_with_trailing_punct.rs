@@ -4,18 +4,27 @@ use proc_macro2::TokenStream;
 use typed_quote::{IntoTokens, ToTokens, quote};
 
 use crate::{
+    default_mutator::{
+        DefaultMutateWithLimit, DefaultMutateWithNoLimit, GenerateWithLimit, GenerateWithNoLimit,
+        LazyMutator, MutateLimitWith, MutateWithLimit, MutateWithNoLimit, MutatorWithLimit,
+    },
     macros::{AnythingInProgram, ErasedAnythingInProgram, ValueOfErasedAnythingInProgram},
     program::GeneratingSampleInputs,
+    simple_enum::impl_mutate_for_simple_enum,
 };
 
 use super::ToProgram;
 
-pub(crate) trait Punct: Default {
+pub(crate) trait Punct: Default + DefaultMutateWithNoLimit {
     fn to_punct(&self) -> impl ToTokens;
 }
 
 #[derive(Debug, Default, Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
 pub(crate) struct Comma;
+
+impl MutateWithNoLimit for CommaMutator {}
+impl GenerateWithNoLimit for CommaMutator {}
+impl DefaultMutateWithNoLimit for Comma {}
 
 impl Punct for Comma {
     fn to_punct(&self) -> impl ToTokens {
@@ -25,6 +34,10 @@ impl Punct for Comma {
 
 #[derive(Debug, Default, Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
 pub(crate) struct Semicolon;
+
+impl MutateWithNoLimit for SemicolonMutator {}
+impl GenerateWithNoLimit for SemicolonMutator {}
+impl DefaultMutateWithNoLimit for Semicolon {}
 
 impl Punct for Semicolon {
     fn to_punct(&self) -> impl ToTokens {
@@ -37,12 +50,111 @@ pub(crate) type MaybeWithTrailingSemicolon<T> = MaybeWithTrailing<T, Semicolon>;
 
 const MAX_LEN: usize = 10;
 
-#[derive(Debug, Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
+#[derive(Debug, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
 pub(crate) struct MaybeWithTrailing<T, P> {
     segments: VecWithMaxLen<T, MAX_LEN>,
     /// Asserts `!(segments.is_empty() && trailing_comma)`
     trailing_comma: bool,
     punct: P,
+}
+
+impl<T, P: Default> Default for MaybeWithTrailing<T, P> {
+    fn default() -> Self {
+        Self {
+            segments: Default::default(),
+            trailing_comma: false,
+            punct: Default::default(),
+        }
+    }
+}
+
+impl<T: DefaultMutateWithLimit, P: DefaultMutateWithLimit> DefaultMutateWithLimit
+    for MaybeWithTrailing<T, P>
+{
+    type DefaultMutateWithLimit = MutateMaybeWithTrailing<
+        <VecWithMaxLen<T, MAX_LEN> as DefaultMutateWithLimit>::DefaultMutateWithLimit,
+        <bool as DefaultMutateWithLimit>::DefaultMutateWithLimit,
+        P::DefaultMutateWithLimit,
+    >;
+}
+
+#[derive(Default)]
+pub(crate) struct MutateMaybeWithTrailing<MS, MT, MP> {
+    segments: MS,
+    trailing_comma: MT,
+    punct: MP,
+}
+
+impl<
+    T,
+    P,
+    MS: MutateWithLimit<VecWithMaxLen<T, MAX_LEN>>,
+    MT: MutateWithLimit<bool>,
+    MP: MutateWithLimit<P>,
+> MutateWithLimit<MaybeWithTrailing<T, P>> for MutateMaybeWithTrailing<MS, MT, MP>
+{
+    fn mutate_with_limit(
+        &mut self,
+        limit: &mut crate::default_mutator::Limit,
+        mutations: &mut mutatis::Candidates<'_>,
+        value: &mut MaybeWithTrailing<T, P>,
+    ) -> mutatis::Result<()> {
+        () = MutatorWithLimit::new(
+            &mut *limit,
+            crate::default_mutator::ByRef(&mut self.segments),
+        )
+        .map(|_, segments| {
+            if segments.is_empty() {
+                value.trailing_comma = false;
+            }
+            Ok(())
+        })
+        .mutate(mutations, &mut value.segments)?;
+
+        if !value.segments.is_empty() {
+            () = self.trailing_comma.mutate_with_limit(
+                limit,
+                mutations,
+                &mut value.trailing_comma,
+            )?;
+        }
+
+        () = self
+            .punct
+            .mutate_with_limit(limit, mutations, &mut value.punct)?;
+
+        Ok(())
+    }
+}
+
+impl<
+    T,
+    P,
+    MS: GenerateWithLimit<VecWithMaxLen<T, MAX_LEN>>,
+    MT: GenerateWithLimit<bool>,
+    MP: GenerateWithLimit<P>,
+> GenerateWithLimit<MaybeWithTrailing<T, P>> for MutateMaybeWithTrailing<MS, MT, MP>
+{
+    fn generate_with_limit(
+        &mut self,
+        limit: &mut crate::default_mutator::Limit,
+        context: &mut mutatis::Context,
+    ) -> mutatis::Result<MaybeWithTrailing<T, P>> {
+        let segments = self.segments.generate_with_limit(limit, context)?;
+
+        let trailing_comma = if segments.is_empty() {
+            false
+        } else {
+            self.trailing_comma.generate_with_limit(limit, context)?
+        };
+        let punct = self.punct.generate_with_limit(limit, context)?;
+
+        Ok(MaybeWithTrailing {
+            segments,
+            trailing_comma,
+            punct,
+        })
+    }
 }
 
 // TODO: deserialize with validation
@@ -153,6 +265,84 @@ impl<T, TM: Generate<T>, const MAX_LEN: usize> Generate<VecWithMaxLen<T, MAX_LEN
         ctx: &mut mutatis::Context,
     ) -> mutatis::Result<VecWithMaxLen<T, MAX_LEN>> {
         self.generate_via_mutate(ctx, 1)
+    }
+}
+
+impl<T: DefaultMutateWithLimit, const MAX_LEN: usize> DefaultMutateWithLimit
+    for VecWithMaxLen<T, MAX_LEN>
+{
+    // TODO: removing LazyMutator will cause cycle when compiling
+    type DefaultMutateWithLimit = LazyMutator<VecWithMaxLenMutator<T::DefaultMutateWithLimit>>;
+}
+
+impl<T, TM: MutateWithLimit<T> + GenerateWithLimit<T>, const MAX_LEN: usize>
+    MutateWithLimit<VecWithMaxLen<T, MAX_LEN>> for VecWithMaxLenMutator<TM>
+{
+    fn mutate_with_limit(
+        &mut self,
+        limit: &mut crate::default_mutator::Limit,
+        c: &mut mutatis::Candidates<'_>,
+        VecWithMaxLen(value): &mut VecWithMaxLen<T, MAX_LEN>,
+    ) -> mutatis::Result<()> {
+        // Add an element.
+        if !c.shrink() && !limit.limited() && value.len() < MAX_LEN {
+            c.mutation(|ctx| {
+                limit.acquire().expect("should be checked");
+
+                let index = ctx.rng().gen_index(value.len() + 1).unwrap();
+                let elem = self.mutator.generate_with_limit(limit, ctx)?;
+                value.insert(index, elem);
+                Ok(())
+            })?;
+        }
+
+        // Remove an element.
+        if !value.is_empty() {
+            c.mutation(|ctx| {
+                let index = ctx.rng().gen_index(value.len()).unwrap();
+                value.remove(index);
+                Ok(())
+            })?;
+        }
+
+        // Swap two elements.
+        if value.len() >= 2 {
+            c.mutation(|ctx| {
+                let i = ctx.rng().gen_index(value.len()).unwrap();
+                let j = ctx.rng().gen_index(value.len()).unwrap();
+                value.swap(i, j);
+                Ok(())
+            })?;
+        }
+
+        // Mutate an existing element.
+        for x in value {
+            self.mutator.mutate_with_limit(limit, c, x)?;
+        }
+
+        Ok(())
+    }
+}
+
+impl<T, TM: GenerateWithLimit<T>, const MAX_LEN: usize> GenerateWithLimit<VecWithMaxLen<T, MAX_LEN>>
+    for VecWithMaxLenMutator<TM>
+{
+    fn generate_with_limit(
+        &mut self,
+        limit: &mut crate::default_mutator::Limit,
+        ctx: &mut mutatis::Context,
+    ) -> mutatis::Result<VecWithMaxLen<T, MAX_LEN>> {
+        let Ok(()) = limit.acquire() else {
+            return Ok(VecWithMaxLen::default());
+        };
+
+        let len = ctx.rng().gen_index(MAX_LEN + 1).unwrap();
+        assert!(len <= MAX_LEN);
+
+        let values = (0..len)
+            .map(|_| self.mutator.generate_with_limit(limit, ctx))
+            .collect::<mutatis::Result<_>>()?;
+        Ok(VecWithMaxLen(values))
     }
 }
 

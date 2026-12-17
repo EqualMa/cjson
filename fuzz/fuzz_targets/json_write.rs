@@ -18,7 +18,7 @@ use cjson_fuzz::{
 use libfuzzer_sys::{fuzz_mutator, fuzz_target, fuzzer_mutate};
 use mutatis::Mutate;
 
-const RUST_MIN_STACK: &str = "16777216";
+const RUST_MIN_STACK: &str = "67108864"; // 64 MB
 
 static CARGO_MANIFEST_DIR: LazyLock<OsString> =
     LazyLock::new(|| std::env::var_os("CARGO_MANIFEST_DIR").unwrap());
@@ -60,7 +60,7 @@ fn gen_sample<'a>(
     sample
 }
 
-fn fuzz_target(
+fn my_fuzz_target(
     Input {
         seed,
         json_write_source,
@@ -137,11 +137,19 @@ fn test_sample(sample: Sample<'_>) {
     if !status.success() {
         file.disable_cleanup(true);
 
-        panic!("error with {status}\n{sample:#?}")
+        panic!("error with {status}; code:\n{code}")
     }
 }
 
-fuzz_target!(|input: Input| fuzz_target(input));
+fuzz_target!(|input: &[u8]| -> libfuzzer_sys::Corpus {
+    let Ok(input) = ::borsh::from_slice::<Input>(input) else {
+        eprintln!("rejecting invalid input");
+        return libfuzzer_sys::Corpus::Reject;
+    };
+    eprintln!("got valid input");
+    my_fuzz_target(input);
+    libfuzzer_sys::Corpus::Keep
+});
 
 fn cargo_clean(workspace: impl AsRef<Path>) {
     let mut cmd = Command::new("cargo");
@@ -164,30 +172,76 @@ fn cargo_clean(workspace: impl AsRef<Path>) {
 }
 
 fuzz_mutator!(|data: &mut [u8], size: usize, max_size: usize, seed: u32| {
-    'err: {
-        let mut input = match ::borsh::from_slice::<Input>(data) {
-            Ok(v) => v,
-            Err(_) => match Input::arbitrary(&mut arbitrary::Unstructured::new(data)) {
-                Ok(v) => v,
-                Err(_) => break 'err,
-            },
-        };
+    let seed: u64 = seed.into();
 
-        let mut session = mutatis::Session::new()
-            // Use the given mutation seed.
-            .seed(seed.into())
-            // Only perform shrinking mutations if the max result size is less than
-            // the input size.
-            .shrink(max_size < size);
-
-        if session.mutate(&mut input).is_ok() {
-            // Serialize the methods back into JSON.
-            let mut data = &mut data[..max_size];
-            if ::borsh::to_writer(&mut data, &input).is_ok() {
-                return data.len();
-            }
-        }
+    match my_fuzz_mutator(data, size, max_size, seed) {
+        Ok(new_size) => return new_size,
+        Err(e) => eprintln!("failed to run fuzz_mutator: {e:#}"),
     }
 
     fuzzer_mutate(data, size, max_size)
 });
+
+enum FuzzMutatorError {
+    Mutate(mutatis::Error),
+    Serialize(::std::io::Error),
+}
+
+impl std::fmt::Display for FuzzMutatorError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Mutate(e) => write!(f, "failed to mutate: {e}"),
+            Self::Serialize(e) => write!(f, "failed to serialize: {e}"),
+        }
+    }
+}
+
+impl From<::std::io::Error> for FuzzMutatorError {
+    fn from(v: ::std::io::Error) -> Self {
+        Self::Serialize(v)
+    }
+}
+
+impl From<mutatis::Error> for FuzzMutatorError {
+    fn from(v: mutatis::Error) -> Self {
+        Self::Mutate(v)
+    }
+}
+
+fn my_fuzz_mutator(
+    data: &mut [u8],
+    size: usize,
+    max_size: usize,
+    seed: u64,
+) -> Result<usize, FuzzMutatorError> {
+    let mut session = mutatis::Session::new()
+        // Use the given mutation seed.
+        .seed(seed)
+        // Only perform shrinking mutations if the max result size is less than
+        // the input size.
+        .shrink(max_size < size);
+
+    let input = match ::borsh::from_slice::<Input>(&data[..size]) {
+        Ok(mut input) => {
+            eprintln!("mutating old input");
+            () = session.mutate(&mut input)?;
+            input
+        }
+        Err(e) => {
+            eprintln!("generating new input because we failed to deserialize input: {e}");
+            let json_write_source = session.generate()?;
+            Input {
+                seed,
+                json_write_source,
+            }
+        }
+    };
+
+    let mut data: &mut [u8] = &mut data[..max_size];
+    () = ::borsh::to_writer::<Input, &mut &mut [u8]>(&mut data, &input)?;
+    let new_size = max_size - data.len();
+
+    assert_eq!(new_size, ::borsh::to_vec(&input).unwrap().len());
+
+    Ok(new_size)
+}

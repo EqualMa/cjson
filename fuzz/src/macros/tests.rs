@@ -11,6 +11,8 @@ use crate::{
 
 use super::MacroJsonRuntimeValue;
 
+mod mutate;
+
 type ImplTrait<T> = <T as Trait>::Types;
 
 type ValueOfIntoJson = <<traits::IntoJson as Trait>::Types as Type>::ValueMaybeFromInput;

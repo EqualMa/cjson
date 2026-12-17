@@ -4,17 +4,18 @@ use proc_macro2::TokenStream;
 use typed_quote::{IntoTokens, ToTokens, quote, tokens::IterTokens};
 
 use crate::{
-    default_mutator::ValueWithConstLimit,
+    default_mutator::{
+        DefaultMutateWithNoLimit, GenerateWithNoLimit, MutateWithNoLimit, ValueWithConstLimit,
+    },
     macros::maybe_with_trailing_punct::MaybeWithTrailingToProgram,
     program::{GeneratingSampleInputs, ProgramContext},
+    simple_enum::{define_simple_enum, impl_mutate_for_simple_enum},
     traits::{self, Trait},
     types::Type,
     values::{JsonNumber, Value, ValueInProgram, ValueInProgramSized, ValueSized as _},
 };
 
 use self::maybe_with_trailing_punct::{MaybeWithTrailingComma, MaybeWithTrailingSemicolon};
-
-mod mutate;
 
 trait ToTokenStream2 {
     fn to_token_stream2(&self) -> TokenStream;
@@ -140,10 +141,12 @@ pub(crate) trait ToProgram {
     fn to_program(&self, ctx: ProgramContext<'_, '_>) -> impl use<'_, Self> + AnythingInProgram;
 }
 
+const LIMIT: usize = 2usize.pow(9);
+
 #[derive(Debug, Arbitrary, Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
 pub struct JsonWriteSource {
     #[mutatis(default_mutate = true)]
-    json: MacroJson,
+    json: ValueWithConstLimit<MacroJson, LIMIT>,
 }
 
 impl ToProgram for JsonWriteSource {
@@ -152,8 +155,20 @@ impl ToProgram for JsonWriteSource {
     }
 }
 
-#[derive(Debug, Arbitrary, Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
+#[derive(Debug, Arbitrary, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
 pub(crate) struct MacroJson(MacroJsonInner);
+
+impl_mutate_for_simple_enum!({
+    pub(crate) struct MacroJson { 0: MacroJsonInner }
+});
+
+impl_mutate_for_simple_enum!({
+    pub(crate) struct MacroJsonArray { 0: MaybeWithTrailingComma<MacroJsonArraySegment> }
+});
+
+impl_mutate_for_simple_enum!({
+    pub(crate) struct MacroJsonObject { 0: MaybeWithTrailingSemicolon<MacroJsonObjectSegment> }
+});
 
 impl ToProgram for MacroJson {
     fn to_program(&self, ctx: ProgramContext) -> impl use<'_> + AnythingInProgram {
@@ -173,7 +188,68 @@ impl ToProgram for MacroJson {
     }
 }
 
-#[derive(Debug, Arbitrary, Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
+macro_rules! before_mutate {
+    ($EnumName:ident, $self:ident, $limit:ident, $mutations:ident, $value:ident $(,)?) => {
+        #[cfg(trace_fuzz_mutate)]
+        eprintln!(
+            "mutating {} type={}",
+            stringify!($EnumName),
+            std::any::type_name_of_val($value),
+        );
+
+        if $limit.limited() {
+            return Ok(());
+        }
+        _ = $limit.acquire();
+    };
+}
+
+#[cfg(trace_fuzz_mutate)]
+fn generate_helper<T>(msg: &str) -> Option<T> {
+    eprintln!("generating {msg} type={}", std::any::type_name::<T>());
+    None
+}
+
+macro_rules! before_generate {
+    ($EnumName:ident, $self:ident, $limit:ident, $cx:ident $(,)?) => {
+        #[cfg(trace_fuzz_mutate)]
+        if let Some(v) = generate_helper(stringify!($EnumName)) {
+            return Ok(v);
+        }
+
+        if $limit.acquire().is_err() {
+            let mut m = MacroJsonInnerLimitedGeneratedMutator::new(
+                //
+                &mut $self.Literal,
+                &mut $self.WellKnownIdent,
+            );
+            return <_ as ::mutatis::Generate<MacroJsonInnerLimitedGenerated>>::generate(
+                &mut m, $cx,
+            )
+            .map(From::from);
+        }
+    };
+}
+
+macro_rules! define_simple_enum_acquire_limit {
+    (
+        $(#$attr:tt)*
+        $vis:vis enum $EnumName:ident $enum_body:tt
+    ) => {
+        $(#$attr)*
+        $vis enum $EnumName $enum_body
+
+        crate::simple_enum::impl_mutate_for_simple_enum! {{
+            $vis enum $EnumName $enum_body
+            DefaultMutateWrapper![crate::default_mutator::LazyMutator];
+            before_mutate![before_mutate!];
+            before_generate![before_generate!];
+        }}
+    };
+}
+
+define_simple_enum_acquire_limit! {
+#[derive(Debug, Arbitrary, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
 pub(crate) enum MacroJsonInner {
     Literal(Literal),
     WellKnownIdent(WellKnownIdent),
@@ -183,8 +259,29 @@ pub(crate) enum MacroJsonInner {
     // ConstBlock // TODO:
     // well known macro
 }
+}
 
-#[derive(Debug, Arbitrary, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
+#[derive(Mutate)]
+enum MacroJsonInnerLimitedGenerated {
+    Literal(Literal),
+    WellKnownIdent(WellKnownIdent),
+    ArrayEmpty,
+    ObjectEmpty,
+    // RuntimeValue(MacroJsonRuntimeValue),
+}
+
+impl From<MacroJsonInnerLimitedGenerated> for MacroJsonInner {
+    fn from(value: MacroJsonInnerLimitedGenerated) -> Self {
+        match value {
+            MacroJsonInnerLimitedGenerated::Literal(this) => Self::Literal(this),
+            MacroJsonInnerLimitedGenerated::WellKnownIdent(this) => Self::WellKnownIdent(this),
+            MacroJsonInnerLimitedGenerated::ArrayEmpty => Self::Array(Default::default()),
+            MacroJsonInnerLimitedGenerated::ObjectEmpty => Self::Object(Default::default()),
+        }
+    }
+}
+
+#[derive(Debug, Default, Arbitrary, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
 pub(crate) struct MacroJsonArray(MaybeWithTrailingComma<MacroJsonArraySegment>);
 
 pub(crate) struct MacroJsonArrayToProgram<'a, TP: AnythingInProgram, P: ToTokens>(
@@ -245,10 +342,12 @@ impl ToProgram for MacroJsonArray {
     }
 }
 
-#[derive(Debug, Arbitrary, Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
+define_simple_enum! {
+#[derive(Debug, Arbitrary, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
 enum MacroJsonArraySegment {
     Expand(MacroJsonArray),
     Item(MacroJson),
+}
 }
 
 enum MacroJsonArraySegmentToProgram<E, I> {
@@ -300,7 +399,7 @@ impl ToProgram for MacroJsonArraySegment {
     }
 }
 
-#[derive(Debug, Arbitrary, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
+#[derive(Debug, Default, Arbitrary, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
 pub(crate) struct MacroJsonObject(MaybeWithTrailingSemicolon<MacroJsonObjectSegment>);
 
 pub(crate) struct MacroJsonObjectToProgram<'a, TP: AnythingInProgram, P: ToTokens>(
@@ -369,11 +468,13 @@ impl ToProgram for MacroJsonObject {
     }
 }
 
-#[derive(Debug, Arbitrary, Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
+define_simple_enum! {
+#[derive(Debug, Arbitrary, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
 enum MacroJsonObjectSegment {
     Expand(MacroJsonObject),
     // ExpandRuntime(), // TODO:
     Kv(MacroJsonObjectKv),
+}
 }
 
 impl ToProgram for MacroJsonObjectSegment {
@@ -440,11 +541,18 @@ impl<E: AnythingInProgram, K: AnythingInProgram, V: AnythingInProgram> AnythingI
     }
 }
 
-#[derive(Debug, Arbitrary, Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
+#[derive(Debug, Arbitrary, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
 struct MacroJsonObjectKv {
     key: MacroJsonObjectKey,
     value: MacroJson,
 }
+
+impl_mutate_for_simple_enum!({
+    struct MacroJsonObjectKv {
+        key: MacroJsonObjectKey,
+        value: MacroJson,
+    }
+});
 
 struct MacroJsonObjectKvToProgram<K, V> {
     key: K,
@@ -482,11 +590,13 @@ impl MacroJsonObjectKv {
     }
 }
 
+define_simple_enum! {
 #[derive(Debug, Arbitrary, Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
 enum MacroJsonObjectKey {
     StringLiteral(StringLiteral),
     // TODO: (runtime_key) as RuntimeKeyType
     // TODO: json_string!()
+}
 }
 
 impl ToProgram for MacroJsonObjectKey {
@@ -513,6 +623,11 @@ pub(crate) enum Literal {
     Number(JsonNumber),
     String(StringLiteral),
 }
+
+impl MutateWithNoLimit for LiteralMutator {}
+impl GenerateWithNoLimit for LiteralMutator {}
+impl DefaultMutateWithNoLimit for Literal {}
+
 impl Literal {
     fn to_token_stream2(&self) -> TokenStream {
         match self {
@@ -534,6 +649,10 @@ pub(crate) enum WellKnownIdent {
     Null,
 }
 
+impl MutateWithNoLimit for WellKnownIdentMutator {}
+impl GenerateWithNoLimit for WellKnownIdentMutator {}
+impl DefaultMutateWithNoLimit for WellKnownIdent {}
+
 impl WellKnownIdent {
     fn to_program(&self) -> impl AnythingInProgram {
         match self {
@@ -545,15 +664,20 @@ impl WellKnownIdent {
     }
 }
 
-#[derive(Debug, Clone, Arbitrary, Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
+type ValueOfIntoJson = <<traits::IntoJson as Trait>::Types as Type>::ValueMaybeFromInput;
+
+#[derive(Debug, Clone, Arbitrary, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
 pub(crate) struct MacroJsonRuntimeValue {
-    value: ValueWithConstLimit<
-        //
-        <<traits::IntoJson as Trait>::Types as Type>::ValueMaybeFromInput,
-        { 2usize.pow(9) },
-    >,
+    value: ValueOfIntoJson,
     gen_as_type: bool,
 }
+
+impl_mutate_for_simple_enum!({
+    pub(crate) struct MacroJsonRuntimeValue {
+        value: ValueOfIntoJson,
+        gen_as_type: bool,
+    }
+});
 
 pub(crate) struct MacroJsonRuntimeValueToProgram<V> {
     value: V,
@@ -609,6 +733,10 @@ impl StringLiteral {
         self.to_literal2().into_token_stream2()
     }
 }
+
+impl MutateWithNoLimit for StringLiteralMutator {}
+impl GenerateWithNoLimit for StringLiteralMutator {}
+impl DefaultMutateWithNoLimit for StringLiteral {}
 
 mod maybe_with_trailing_punct;
 
