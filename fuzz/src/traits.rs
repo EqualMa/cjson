@@ -50,11 +50,11 @@ macro_rules! before_mutate {
         #[cfg(trace_fuzz_mutate)]
         eprintln!("mutating {}", std::any::type_name_of_val($value));
 
-        if $limit.limited() {
-            panic!("mutate");
-            return Ok(());
-        }
-        _ = $limit.acquire();
+        // if $limit.limited() {
+        //     panic!("mutate");
+        //     return Ok(());
+        // }
+        // _ = $limit.acquire();
     };
 }
 
