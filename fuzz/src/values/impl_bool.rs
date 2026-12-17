@@ -1,5 +1,6 @@
 use arbitrary::Arbitrary;
 use mutatis::{Generate, Mutate};
+use proc_macro2::TokenStream;
 use typed_quote::{IntoTokens, ToTokens, quote};
 
 use crate::{
@@ -7,7 +8,7 @@ use crate::{
     program::ProgramContext,
     types::{
         Type, TypeNonGeneric, TypeNonGenericIntoTypeWithInto, TypeNonGenericSized,
-        TypeNonGenericToProgram, TypeSized,
+        TypeNonGenericToProgram, TypeNonGenericToProgramFn, TypeSized,
     },
     values::{
         Value, ValueInProgramSized, ValueNotFromInput, ValueNotFromInputSized,
@@ -28,8 +29,8 @@ use crate::{
 pub(crate) struct TypeOfBool;
 
 impl TypeOfBool {
-    fn to_ts(&self) -> impl IntoTokens + ToTokens {
-        quote!(bool)
+    fn to_ts(&self) -> TokenStream {
+        quote!(bool).into_token_stream2()
     }
 }
 
@@ -96,6 +97,10 @@ impl ValueNotFromInputSized for bool {
 }
 
 impl Type for TypeOfBool {
+    type TypeToProgram<'a>
+        = TypeNonGenericToProgramFn<'a, Self>
+    where
+        Self: 'a;
     crate::types::impl_type_for_non_generic! {}
     crate::types::impl_type_for_sized! {}
 }
@@ -109,9 +114,7 @@ impl TypeNonGenericIntoTypeWithInto for TypeOfBool {}
 
 impl TypeNonGeneric for TypeOfBool {
     type ValueNotFromInput = bool;
-    fn type_non_generic_to_program(
-        &self,
-    ) -> impl crate::types::TypeInProgram<TypeNonGeneric = Self> {
+    fn type_non_generic_to_program(&self) -> Self::TypeToProgram<'_> {
         TypeNonGenericToProgram(self, Self::to_ts)
     }
     type TopLevelInputTypeNonGeneric = Self::TopLevelInputType;

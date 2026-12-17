@@ -45,10 +45,11 @@ impl<T: TypeInProgram<TypeNonGeneric: TypeNonGenericSized>> TypeInProgram
 impl<T: TypeSized> Type for TypeOfArray<T> {
     type NonGeneric = TypeOfArray<T::NonGeneric>;
     type ValueMaybeFromInput = ValueOfArray<T::ValueMaybeFromInput>;
-    fn type_to_program(
-        &self,
-        ctx: ProgramContext<'_, '_>,
-    ) -> impl use<'_, T> + TypeInProgram<TypeNonGeneric = Self::NonGeneric> {
+    type TypeToProgram<'a>
+        = TypeOfArrayToProgram<T::TypeToProgram<'a>>
+    where
+        Self: 'a;
+    fn type_to_program(&self, ctx: ProgramContext<'_, '_>) -> Self::TypeToProgram<'_> {
         let Self(ty_item, array_len) = self;
         let ty_item = ty_item.type_to_program(ctx);
 
@@ -64,7 +65,7 @@ impl<T: TypeSized> TypeSized for TypeOfArray<T> {
 
 impl<T: TypeNonGenericSized> TypeNonGeneric for TypeOfArray<T> {
     type ValueNotFromInput = ValueOfArrayTopLevelNotFromInput<T::ValueNotFromInput>;
-    fn type_non_generic_to_program(&self) -> impl TypeInProgram<TypeNonGeneric = Self> {
+    fn type_non_generic_to_program(&self) -> Self::TypeToProgram<'_> {
         let Self(ty_item, array_len) = self;
         let ty_item = ty_item.type_non_generic_to_program();
 

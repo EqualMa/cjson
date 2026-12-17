@@ -1,6 +1,5 @@
 use arbitrary::Arbitrary;
 use mutatis::Generate;
-use ref_cast::RefCast;
 use typed_quote::{IntoTokens, quote};
 
 use crate::{
@@ -42,10 +41,11 @@ impl<T: TypeSized> Type for TypeOfSlice<T> {
     type NonGeneric = TypeOfSlice<T::NonGeneric>;
     type ValueMaybeFromInput = ValueTopLevelMaybeFromInput<ValueOfSlice<T::ValueMaybeFromInput>>;
 
-    fn type_to_program(
-        &self,
-        ctx: ProgramContext<'_, '_>,
-    ) -> impl use<'_, T> + TypeInProgram<TypeNonGeneric = Self::NonGeneric> {
+    type TypeToProgram<'a>
+        = TypeOfSliceToProgram<T::TypeToProgram<'a>>
+    where
+        Self: 'a;
+    fn type_to_program(&self, ctx: ProgramContext<'_, '_>) -> Self::TypeToProgram<'_> {
         TypeOfSliceToProgram(self.0.type_to_program(ctx))
     }
 
@@ -63,7 +63,7 @@ impl<T: TypeSized> Type for TypeOfSlice<T> {
 impl<T: TypeNonGenericSized> TypeNonGeneric for TypeOfSlice<T> {
     type ValueNotFromInput = ValueOfSlice<T::ValueNotFromInput>;
 
-    fn type_non_generic_to_program(&self) -> impl TypeInProgram<TypeNonGeneric = Self> {
+    fn type_non_generic_to_program(&self) -> Self::TypeToProgram<'_> {
         TypeOfSliceToProgram(self.0.type_non_generic_to_program())
     }
     type TopLevelInputTypeNonGeneric = Self::TopLevelInputType;

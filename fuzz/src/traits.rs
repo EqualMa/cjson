@@ -555,7 +555,10 @@ macro_rules! define {
             impl Type for TraitTypes {
                 type ValueMaybeFromInput = ValueMaybeFromInputOfTraitTypes;
                 type NonGeneric = TraitTypesNonGeneric;
-                fn type_to_program(&self, ctx: ProgramContext<'_, '_>) -> impl use<'_> + TypeInProgram<TypeNonGeneric = Self::NonGeneric> {
+                type TypeToProgram<'a> = TraitTypesToProgram<$(
+                    Box<dyn 'a + ErasedTypeInProgram<ErasedTypeNonGeneric = <$VariantType as Type>::NonGeneric>>,
+                )+>;
+                fn type_to_program(&self, ctx: ProgramContext<'_, '_>) -> Self::TypeToProgram<'_> {
                     match self {
                         Self::__Generic(ty) => TraitTypesToProgram::__Generic(ty.to_program(ctx)),
                         $(
@@ -608,6 +611,7 @@ macro_rules! define {
             }
 
             impl Type for TraitTypesNonGeneric {
+                type TypeToProgram<'a> = crate::types::TypeNonGenericToProgramFn<'a, Self>;
                 crate::types::impl_type_for_non_generic! {}
                 expand_if_else! { [$($TraitNameForSized)?] {
                     type TopLevelInputType = TraitInputTypesNonGeneric;
@@ -637,7 +641,7 @@ macro_rules! define {
 
             impl TypeNonGeneric for TraitTypesNonGeneric {
                 type ValueNotFromInput = ValueNotFromInputOfTraitTypesNonGeneric;
-                fn type_non_generic_to_program(&self) -> impl TypeInProgram<TypeNonGeneric = Self> {
+                fn type_non_generic_to_program(&self) -> Self::TypeToProgram<'_> {
                     crate::types::TypeNonGenericToProgram(self, |this| {
                         match this {$(
                             Self::$TraitVariant(ty) => ty.type_non_generic_to_program().to_ty().into_token_stream2(),
@@ -762,7 +766,12 @@ macro_rules! define {
                 impl Type for TraitInputTypes {
                     type ValueMaybeFromInput = ValueMaybeFromInputOfTraitInputTypes;
                     type NonGeneric = TraitInputTypesNonGeneric;
-                    fn type_to_program(&self, ctx: ProgramContext<'_, '_>) -> impl use<'_> + TypeInProgram<TypeNonGeneric = Self::NonGeneric> {
+                    type TypeToProgram<'a> = TraitInputTypesToProgram<$(
+                        Box<dyn 'a + ErasedTypeInProgram<ErasedTypeNonGeneric =
+                            <<$VariantType as Type>::TopLevelInputType as Type>::NonGeneric
+                        >>,
+                    )+>;
+                    fn type_to_program(&self, ctx: ProgramContext<'_, '_>) -> Self::TypeToProgram<'_> {
                         match self {
                             Self::__Generic(ty) => TraitInputTypesToProgram::__Generic(ty.to_program(ctx)),
                             $(
@@ -781,6 +790,7 @@ macro_rules! define {
                 }
 
                 impl Type for TraitInputTypesNonGeneric {
+                    type TypeToProgram<'a> = crate::types::TypeNonGenericToProgramFn<'a, Self>;
                     crate::types::impl_type_for_non_generic! {}
                     crate::types::impl_type_for_sized! {}
                 }
@@ -791,7 +801,7 @@ macro_rules! define {
 
                 impl TypeNonGeneric for TraitInputTypesNonGeneric {
                     type ValueNotFromInput = ValueNotFromInputOfTraitInputTypesNonGeneric;
-                    fn type_non_generic_to_program(&self) -> impl TypeInProgram<TypeNonGeneric = Self> {
+                    fn type_non_generic_to_program(&self) -> Self::TypeToProgram<'_> {
                         crate::types::TypeNonGenericToProgram(self, |this| {
                             match this { $(
                                 Self::$TraitVariant(ty) => ty.type_non_generic_to_program().to_ty().into_token_stream2(),

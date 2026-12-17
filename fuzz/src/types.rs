@@ -36,7 +36,7 @@ macro_rules! impl_type_for_non_generic {
         fn type_to_program(
             &self,
             _: crate::program::ProgramContext<'_, '_>,
-        ) -> impl use<'_, $($($captures)*)?> + crate::types::TypeInProgram<TypeNonGeneric = Self::NonGeneric> {
+        ) -> Self::TypeToProgram<'_> {
             self.type_non_generic_to_program()
         }
     };
@@ -191,6 +191,9 @@ pub(crate) struct TypeNonGenericToProgram<
     F: Fn(&'a TY) -> TS,
 >(pub &'a TY, pub F);
 
+pub(crate) type TypeNonGenericToProgramFn<'a, TY, TS = TokenStream> =
+    TypeNonGenericToProgram<'a, TY, TS, fn(&TY) -> TS>;
+
 impl<'this, TY: TypeNonGeneric, TS: IntoTokens, F: Fn(&'this TY) -> TS> TypeInProgram
     for TypeNonGenericToProgram<'this, TY, TS, F>
 {
@@ -229,10 +232,10 @@ pub(crate) trait Type:
     type ValueMaybeFromInput: Value<Type = Self>;
     type NonGeneric: TypeNonGeneric + TypeNonGenericIntoType<Self>;
 
-    fn type_to_program(
-        &self,
-        ctx: ProgramContext<'_, '_>,
-    ) -> impl use<'_, Self> + TypeInProgram<TypeNonGeneric = Self::NonGeneric>;
+    type TypeToProgram<'a>: TypeInProgram<TypeNonGeneric = Self::NonGeneric>
+    where
+        Self: 'a;
+    fn type_to_program(&self, ctx: ProgramContext<'_, '_>) -> Self::TypeToProgram<'_>;
 
     type TopLevelInputType: TypeSized<
             NonGeneric = <Self::NonGeneric as TypeNonGeneric>::TopLevelInputTypeNonGeneric,
@@ -269,7 +272,7 @@ pub(crate) trait TypeNonGeneric:
     Type<NonGeneric = Self, TopLevelInputType = Self::TopLevelInputTypeNonGeneric>
 {
     type ValueNotFromInput: ValueNotFromInput<Type = Self, TypeNonGeneric = Self>;
-    fn type_non_generic_to_program(&self) -> impl TypeInProgram<TypeNonGeneric = Self>;
+    fn type_non_generic_to_program(&self) -> Self::TypeToProgram<'_>;
     type TopLevelInputTypeNonGeneric: TypeNonGenericSized;
 }
 
@@ -310,6 +313,7 @@ macro_rules! define_union_of_raw_types {
 
         const _: () = {
             impl Type for $UnionOfRawTypes {
+                type TypeToProgram<'a> = TypeNonGenericToProgram<'a, Self, TokenStream, fn(&Self) -> TokenStream>;
                 impl_type_for_non_generic! {}
                 impl_type_for_sized! {}
             }
@@ -323,7 +327,7 @@ macro_rules! define_union_of_raw_types {
 
             impl TypeNonGeneric for $UnionOfRawTypes {
                 type ValueNotFromInput = ValueOfRawTypesNotFromInput;
-                fn type_non_generic_to_program(&self) -> impl TypeInProgram<TypeNonGeneric = Self> {
+                fn type_non_generic_to_program(&self) -> Self::TypeToProgram<'_> {
                     TypeNonGenericToProgram(self, |v| {
                         match v {$(
                             Self::$Variant => quote! $variant_body.into_token_stream2(),
@@ -465,6 +469,7 @@ macro_rules! define_union_of_non_generic_types {
 
         const _: () = {
             impl Type for $UnionOfNonGenericTypes {
+                type TypeToProgram<'a> = TypeNonGenericToProgram<'a, Self, TokenStream, fn(&Self) -> TokenStream>;
                 impl_type_for_non_generic! {}
                 impl_type_for_sized! {}
             }
@@ -478,7 +483,7 @@ macro_rules! define_union_of_non_generic_types {
 
             impl TypeNonGeneric for $UnionOfNonGenericTypes {
                 type ValueNotFromInput = ValueOfNonGenericTypesNotFromInput;
-                fn type_non_generic_to_program(&self) -> impl TypeInProgram<TypeNonGeneric = Self> {
+                fn type_non_generic_to_program(&self) -> Self::TypeToProgram<'_> {
                     TypeNonGenericToProgram(self, |v| {
                         match v {$(
                             Self::$Variant(ty) => ty.type_non_generic_to_program().to_ty().into_token_stream2(),
@@ -686,8 +691,8 @@ impl_many!({
 
     impl TypeNonGeneric for SINGLETON {
         type ValueNotFromInput = Self;
-        fn type_non_generic_to_program(&self) -> impl TypeInProgram<TypeNonGeneric = Self> {
-            TypeNonGenericToProgram(self, |_| tokens())
+        fn type_non_generic_to_program(&self) -> Self::TypeToProgram<'_> {
+            TypeNonGenericToProgram(self, |_| tokens().into_token_stream2())
         }
         type TopLevelInputTypeNonGeneric = Self::TopLevelInputType;
     }
@@ -765,6 +770,9 @@ impl_many!({
         type NonGeneric = Self;
         type ValueMaybeFromInput = Self;
 
+        type TypeToProgram<'a> =
+            TypeNonGenericToProgram<'a, Self, TokenStream, fn(&Self) -> TokenStream>;
+
         impl_type_for_non_generic! {fn}
         impl_type_for_sized! {}
     }
@@ -837,7 +845,7 @@ impl_many!({
 impl TypeNonGeneric for JsonLiteral {
     type ValueNotFromInput = Self;
 
-    fn type_non_generic_to_program(&self) -> impl TypeInProgram<TypeNonGeneric = Self> {
+    fn type_non_generic_to_program(&self) -> Self::TypeToProgram<'_> {
         TypeNonGenericToProgram(self, |v| match v {
             JsonLiteral::Null(this) => this
                 .type_non_generic_to_program()
@@ -1291,10 +1299,12 @@ impl_many!({
         type NonGeneric = WRAP_TYPE<T::NonGeneric>;
         type ValueMaybeFromInput =
             values::ValueTopLevelMaybeFromInput<WRAP_VALUE<T::ValueMaybeFromInput>>;
-        fn type_to_program(
-            &self,
-            ctx: ProgramContext<'_, '_>,
-        ) -> impl use<'_, T> + TypeInProgram<TypeNonGeneric = Self::NonGeneric> {
+
+        type TypeToProgram<'a>
+            = WrapTypeToProgram<T::TypeToProgram<'a>>
+        where
+            Self: 'a;
+        fn type_to_program(&self, ctx: ProgramContext<'_, '_>) -> Self::TypeToProgram<'_> {
             let ty_inner = self.0.type_to_program(ctx);
             WrapTypeToProgram(ty_inner)
         }
@@ -1314,7 +1324,7 @@ impl_many!({
 
     impl<T: TYPE_NON_GENERIC_BOUND> TypeNonGeneric for WRAP_TYPE<T> {
         type ValueNotFromInput = WRAP_VALUE<T::ValueNotFromInput>;
-        fn type_non_generic_to_program(&self) -> impl TypeInProgram<TypeNonGeneric = Self> {
+        fn type_non_generic_to_program(&self) -> Self::TypeToProgram<'_> {
             let ty_inner = self.0.type_non_generic_to_program();
             WrapTypeToProgram(ty_inner)
         }

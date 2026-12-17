@@ -76,10 +76,11 @@ impl_many!({
             ValueTopLevelMaybeFromInput<POINTER_VALUE<T::ValueMaybeFromInput>>;
 
         type NonGeneric = POINTER_TYPE<T::NonGeneric>;
-        fn type_to_program(
-            &self,
-            ctx: ProgramContext<'_, '_>,
-        ) -> impl use<'_, T> + TypeInProgram<TypeNonGeneric = Self::NonGeneric> {
+        type TypeToProgram<'a>
+            = PointerTypeToProgram<T::TypeToProgram<'a>>
+        where
+            Self: 'a;
+        fn type_to_program(&self, ctx: ProgramContext<'_, '_>) -> Self::TypeToProgram<'_> {
             PointerTypeToProgram(self.0.type_to_program(ctx))
         }
         impl_type_for_sized! {}
@@ -100,7 +101,7 @@ impl_many!({
 
     impl<T: TypeNonGeneric> TypeNonGeneric for POINTER_TYPE<T> {
         type ValueNotFromInput = POINTER_VALUE<T::ValueNotFromInput>;
-        fn type_non_generic_to_program(&self) -> impl TypeInProgram<TypeNonGeneric = Self> {
+        fn type_non_generic_to_program(&self) -> Self::TypeToProgram<'_> {
             PointerTypeToProgram(self.0.type_non_generic_to_program())
         }
         type TopLevelInputTypeNonGeneric = Self::TopLevelInputType;

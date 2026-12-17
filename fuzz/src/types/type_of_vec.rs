@@ -37,10 +37,11 @@ impl<T: TypeInProgram<TypeNonGeneric: TypeNonGenericSized>> TypeInProgram
 impl<T: TypeSized> Type for TypeOfVec<T> {
     type NonGeneric = TypeOfVec<T::NonGeneric>;
     type ValueMaybeFromInput = ValueTopLevelMaybeFromInput<ValueOfVec<T::ValueMaybeFromInput>>;
-    fn type_to_program(
-        &self,
-        ctx: ProgramContext<'_, '_>,
-    ) -> impl use<'_, T> + TypeInProgram<TypeNonGeneric = Self::NonGeneric> {
+    type TypeToProgram<'a>
+        = TypeOfVecToProgram<T::TypeToProgram<'a>>
+    where
+        Self: 'a;
+    fn type_to_program(&self, ctx: ProgramContext<'_, '_>) -> Self::TypeToProgram<'_> {
         let ty_item = self.0.type_to_program(ctx);
         TypeOfVecToProgram(ty_item)
     }
@@ -54,7 +55,7 @@ impl<T: TypeSized> TypeSized for TypeOfVec<T> {
 impl<T: TypeNonGenericSized> TypeNonGeneric for TypeOfVec<T> {
     type ValueNotFromInput = ValueOfVec<T::ValueNotFromInput>;
 
-    fn type_non_generic_to_program(&self) -> impl TypeInProgram<TypeNonGeneric = Self> {
+    fn type_non_generic_to_program(&self) -> Self::TypeToProgram<'_> {
         let ty_item = self.0.type_non_generic_to_program();
         TypeOfVecToProgram(ty_item)
     }

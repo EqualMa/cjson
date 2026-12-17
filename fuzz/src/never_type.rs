@@ -6,7 +6,8 @@ use crate::{
     program::ProgramContext,
     types::{
         Type, TypeNonGeneric, TypeNonGenericIntoTypeWithInto, TypeNonGenericSized,
-        TypeNonGenericToProgram, TypeSized, impl_type_for_non_generic, impl_type_for_sized,
+        TypeNonGenericToProgram, TypeNonGenericToProgramFn, TypeSized, impl_type_for_non_generic,
+        impl_type_for_sized,
     },
     value_from_input::NeverValueFromInput,
     values::{
@@ -46,6 +47,11 @@ impl<T: DefineNeverType> Type for NeverType<T> {
     type NonGeneric = Self;
     type ValueMaybeFromInput = NeverValueFromInput<T>;
 
+    type TypeToProgram<'a>
+        = TypeNonGenericToProgramFn<'a, Self>
+    where
+        Self: 'a;
+
     impl_type_for_non_generic! {fn(T)}
     impl_type_for_sized! {}
 }
@@ -54,10 +60,8 @@ impl<T: DefineNeverType> TypeNonGenericIntoTypeWithInto for NeverType<T> {}
 impl<T: DefineNeverType> TypeNonGeneric for NeverType<T> {
     type ValueNotFromInput = PanicAsNever<T>;
 
-    fn type_non_generic_to_program(
-        &self,
-    ) -> impl crate::types::TypeInProgram<TypeNonGeneric = Self> {
-        TypeNonGenericToProgram(self, |_| self.0.ty())
+    fn type_non_generic_to_program(&self) -> Self::TypeToProgram<'_> {
+        TypeNonGenericToProgram(self, |this| this.0.ty().into_token_stream2())
     }
     type TopLevelInputTypeNonGeneric = Self::TopLevelInputType;
 }

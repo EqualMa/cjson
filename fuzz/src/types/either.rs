@@ -138,10 +138,11 @@ impl_many!({
     impl<T: TypeSized> Type for EITHER<T> {
         type NonGeneric = EITHER<T::NonGeneric>;
         type ValueMaybeFromInput = VALUE_EITHER<T::ValueMaybeFromInput>;
-        fn type_to_program(
-            &self,
-            mut ctx: ProgramContext<'_, '_>,
-        ) -> impl use<'_, T> + TypeInProgram<TypeNonGeneric = Self::NonGeneric> {
+        type TypeToProgram<'a>
+            = EitherTypeToProgram<T::TypeToProgram<'a>, T::NonGenericSized>
+        where
+            Self: 'a;
+        fn type_to_program(&self, mut ctx: ProgramContext<'_, '_>) -> Self::TypeToProgram<'_> {
             EitherTypeToProgram::<_, T::NonGenericSized> {
                 a: self.ty_a.type_to_program(ctx.as_mut()),
                 b: self.ty_b.type_to_program(ctx.as_mut()),
@@ -158,7 +159,7 @@ impl_many!({
 
     impl<T: TypeNonGenericSized> TypeNonGeneric for EITHER<T> {
         type ValueNotFromInput = VALUE_EITHER<T::ValueNotFromInput>;
-        fn type_non_generic_to_program(&self) -> impl TypeInProgram<TypeNonGeneric = Self> {
+        fn type_non_generic_to_program(&self) -> Self::TypeToProgram<'_> {
             EitherTypeToProgram {
                 a: self.ty_a.type_non_generic_to_program(),
                 b: self.ty_b.type_non_generic_to_program(),

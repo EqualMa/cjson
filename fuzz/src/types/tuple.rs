@@ -68,10 +68,11 @@ impl<T: TypeInProgram<TypeNonGeneric: TypeNonGenericSized>> TypeInProgram
 impl<T: TypeSized> Type for CJsonTuple<T> {
     type NonGeneric = CJsonTuple<T::NonGeneric>;
     type ValueMaybeFromInput = ValueTopLevelMaybeFromInput<CJsonTuple<T::ValueMaybeFromInput>>;
-    fn type_to_program(
-        &self,
-        mut ctx: ProgramContext<'_, '_>,
-    ) -> impl use<'_, T> + TypeInProgram<TypeNonGeneric = Self::NonGeneric> {
+    type TypeToProgram<'a>
+        = CJsonTupleTypeToProgram<T::TypeToProgram<'a>>
+    where
+        Self: 'a;
+    fn type_to_program(&self, mut ctx: ProgramContext<'_, '_>) -> Self::TypeToProgram<'_> {
         CJsonTupleTypeToProgram(
             self.0
                 .iter()
@@ -88,7 +89,7 @@ impl<T: TypeSized> TypeSized for CJsonTuple<T> {
 
 impl<T: TypeNonGenericSized> TypeNonGeneric for CJsonTuple<T> {
     type ValueNotFromInput = CJsonTuple<T::ValueNotFromInput>;
-    fn type_non_generic_to_program(&self) -> impl TypeInProgram<TypeNonGeneric = Self> {
+    fn type_non_generic_to_program(&self) -> Self::TypeToProgram<'_> {
         CJsonTupleTypeToProgram(
             self.0
                 .iter()
@@ -306,10 +307,11 @@ impl<T1: TypeSized, T2: TypeSized> Type for Tuple<(T1, T2)> {
     type NonGeneric = Tuple<(T1::NonGeneric, T2::NonGeneric)>;
     type ValueMaybeFromInput =
         ValueTopLevelMaybeFromInput<Tuple<(T1::ValueMaybeFromInput, T2::ValueMaybeFromInput)>>;
-    fn type_to_program(
-        &self,
-        mut ctx: ProgramContext<'_, '_>,
-    ) -> impl use<'_, T1, T2> + TypeInProgram<TypeNonGeneric = Self::NonGeneric> {
+    type TypeToProgram<'a>
+        = TupleTypeToProgram<(T1::TypeToProgram<'a>, T2::TypeToProgram<'a>)>
+    where
+        Self: 'a;
+    fn type_to_program(&self, mut ctx: ProgramContext<'_, '_>) -> Self::TypeToProgram<'_> {
         let Self((a, b)) = self;
         let a = a.type_to_program(ctx.as_mut());
         let b = b.type_to_program(ctx.as_mut());
@@ -325,7 +327,7 @@ impl<T1: TypeSized, T2: TypeSized> TypeSized for Tuple<(T1, T2)> {
 
 impl<T1: TypeNonGenericSized, T2: TypeNonGenericSized> TypeNonGeneric for Tuple<(T1, T2)> {
     type ValueNotFromInput = Tuple<(T1::ValueNotFromInput, T2::ValueNotFromInput)>;
-    fn type_non_generic_to_program(&self) -> impl TypeInProgram<TypeNonGeneric = Self> {
+    fn type_non_generic_to_program(&self) -> Self::TypeToProgram<'_> {
         let Self((a, b)) = self;
         let a = a.type_non_generic_to_program();
         let b = b.type_non_generic_to_program();

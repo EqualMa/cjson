@@ -106,10 +106,14 @@ impl_many!({
     impl<T: TypeSized> Type for CHAIN<T> {
         type NonGeneric = CHAIN<T::NonGeneric>;
         type ValueMaybeFromInput = ValueTopLevelMaybeFromInput<CHAIN<T::ValueMaybeFromInput>>;
+        type TypeToProgram<'a>
+            = ChainTypeToProgram<T::TypeToProgram<'a>>
+        where
+            Self: 'a;
         fn type_to_program(
             &self,
             mut ctx: crate::program::ProgramContext<'_, '_>,
-        ) -> impl use<'_, T> + TypeInProgram<TypeNonGeneric = Self::NonGeneric> {
+        ) -> Self::TypeToProgram<'_> {
             ChainTypeToProgram(
                 self.0.type_to_program(ctx.as_mut()),
                 self.1.type_to_program(ctx.as_mut()),
@@ -126,7 +130,7 @@ impl_many!({
     impl<T: TypeNonGenericSized> TypeNonGeneric for CHAIN<T> {
         type ValueNotFromInput = CHAIN<T::ValueNotFromInput>;
 
-        fn type_non_generic_to_program(&self) -> impl TypeInProgram<TypeNonGeneric = Self> {
+        fn type_non_generic_to_program(&self) -> Self::TypeToProgram<'_> {
             ChainTypeToProgram(
                 self.0.type_non_generic_to_program(),
                 self.1.type_non_generic_to_program(),

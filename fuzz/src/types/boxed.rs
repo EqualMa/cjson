@@ -32,14 +32,15 @@ impl<T> Deref for Boxed<T> {
 
 pub(crate) struct BoxedTypeToProgram<T: ?Sized>(Box<T>);
 
+type BoxedTypeToProgramErased<'a, TNG> =
+    BoxedTypeToProgram<dyn 'a + ErasedTypeInProgram<ErasedTypeNonGeneric = TNG>>;
+
 impl<T> BoxedTypeToProgram<T> {
     fn new(t: T) -> Self {
         Self(Box::new(t))
     }
 
-    fn erase<'a>(
-        self,
-    ) -> BoxedTypeToProgram<dyn 'a + ErasedTypeInProgram<ErasedTypeNonGeneric = T::TypeNonGeneric>>
+    fn erase<'a>(self) -> BoxedTypeToProgramErased<'a, T::TypeNonGeneric>
     where
         T: 'a + TypeInProgram,
     {
@@ -66,10 +67,12 @@ impl<T: Type> Type for Boxed<T> {
     type NonGeneric = Boxed<T::NonGeneric>;
     type ValueMaybeFromInput = Boxed<T::ValueMaybeFromInput>;
 
-    fn type_to_program(
-        &self,
-        ctx: ProgramContext<'_, '_>,
-    ) -> impl use<'_, T> + TypeInProgram<TypeNonGeneric = Self::NonGeneric> {
+    type TypeToProgram<'a>
+        = BoxedTypeToProgramErased<'a, T::NonGeneric>
+    where
+        Self: 'a;
+
+    fn type_to_program(&self, ctx: ProgramContext<'_, '_>) -> Self::TypeToProgram<'_> {
         BoxedTypeToProgram::new(T::type_to_program(self, ctx)).erase()
     }
 
@@ -90,7 +93,7 @@ impl<T: TypeSized> TypeSized for Boxed<T> {
 impl<T: TypeNonGeneric> TypeNonGeneric for Boxed<T> {
     type ValueNotFromInput = Boxed<T::ValueNotFromInput>;
 
-    fn type_non_generic_to_program(&self) -> impl TypeInProgram<TypeNonGeneric = Self> {
+    fn type_non_generic_to_program(&self) -> Self::TypeToProgram<'_> {
         BoxedTypeToProgram::new(T::type_non_generic_to_program(self)).erase()
     }
 

@@ -1,6 +1,6 @@
 use arbitrary::Arbitrary;
 use mutatis::{Generate, Mutate};
-use proc_macro2::Literal;
+use proc_macro2::{Literal, TokenStream};
 use typed_quote::{IntoTokens, ToTokens, quote};
 
 use crate::{
@@ -8,7 +8,7 @@ use crate::{
     program::ProgramContext,
     types::{
         Type, TypeNonGeneric, TypeNonGenericIntoTypeWithInto, TypeNonGenericSized,
-        TypeNonGenericToProgram, TypeOfStr, TypeOfString, TypeSized,
+        TypeNonGenericToProgram, TypeNonGenericToProgramFn, TypeOfStr, TypeOfString, TypeSized,
     },
     values::{
         Value, ValueInProgram, ValueInProgramSized, ValueNotFromInput, ValueNotFromInputSized,
@@ -26,15 +26,17 @@ impl<C> MutateWithNoLimit for ::mutatis::mutators::StringMutator<C> {}
 impl<C> GenerateWithNoLimit for ::mutatis::mutators::StringMutator<C> {}
 impl DefaultMutateWithNoLimit for String {}
 
+type TS = typed_quote::tokens::Ident<'static>;
+
 impl TypeOfStr {
-    fn to_ts(&self) -> impl IntoTokens + ToTokens {
-        quote!(str)
+    fn to_ts(&self) -> TS {
+        quote!(str).as_ident()
     }
 }
 
 impl TypeOfString {
-    fn to_ts(&self) -> impl IntoTokens + ToTokens {
-        quote!(String)
+    fn to_ts(&self) -> TS {
+        quote!(String).as_ident()
     }
 }
 
@@ -123,6 +125,10 @@ impl ValueNotFromInput for ValueOfStr {
 }
 
 impl Type for TypeOfStr {
+    type TypeToProgram<'a>
+        = TypeNonGenericToProgramFn<'a, Self, TS>
+    where
+        Self: 'a;
     crate::types::impl_type_for_non_generic! {}
 
     type TopLevelInputType = crate::types::TypeOfRef<TypeOfStr>;
@@ -141,9 +147,7 @@ impl TypeNonGenericIntoTypeWithInto for TypeOfStr {}
 
 impl TypeNonGeneric for TypeOfStr {
     type ValueNotFromInput = ValueOfStr;
-    fn type_non_generic_to_program(
-        &self,
-    ) -> impl crate::types::TypeInProgram<TypeNonGeneric = Self> {
+    fn type_non_generic_to_program(&self) -> Self::TypeToProgram<'_> {
         TypeNonGenericToProgram(self, Self::to_ts)
     }
     type TopLevelInputTypeNonGeneric = Self::TopLevelInputType;
@@ -240,9 +244,7 @@ impl ValueNotFromInputSized for String {
 
 impl TypeNonGeneric for TypeOfString {
     type ValueNotFromInput = String;
-    fn type_non_generic_to_program(
-        &self,
-    ) -> impl crate::types::TypeInProgram<TypeNonGeneric = Self> {
+    fn type_non_generic_to_program(&self) -> Self::TypeToProgram<'_> {
         TypeNonGenericToProgram(self, Self::to_ts)
     }
     type TopLevelInputTypeNonGeneric = Self::TopLevelInputType;
@@ -253,6 +255,10 @@ impl TypeNonGenericSized for TypeOfString {
 }
 
 impl Type for TypeOfString {
+    type TypeToProgram<'a>
+        = TypeNonGenericToProgramFn<'a, Self, TS>
+    where
+        Self: 'a;
     crate::types::impl_type_for_non_generic! {}
     crate::types::impl_type_for_sized! {}
 }

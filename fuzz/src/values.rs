@@ -641,10 +641,15 @@ impl_many!({
     impl GenerateWithNoLimit for FiniteFloatDefaultMutator {}
     impl DefaultMutateWithNoLimit for Finite<F> {}
 
+    type TS = &'static dyn ToTokens;
+
     impl TypeOfFiniteFloat {
-        fn to_ts(&self) -> impl ToTokens + IntoTokens {
+        const TS: TS = &{
             let ty = ty!();
             quote!( ::cjson::values::Finite<#ty> )
+        };
+        fn to_ts(&self) -> TS {
+            Self::TS
         }
     }
 
@@ -713,6 +718,10 @@ impl_many!({
     }
 
     impl Type for TypeOfFiniteFloat {
+        type TypeToProgram<'a>
+            = crate::types::TypeNonGenericToProgramFn<'a, Self, TS>
+        where
+            Self: 'a;
         crate::types::impl_type_for_non_generic! {}
         crate::types::impl_type_for_sized! {}
     }
@@ -721,9 +730,7 @@ impl_many!({
 
     impl TypeNonGeneric for TypeOfFiniteFloat {
         type ValueNotFromInput = Finite<F>;
-        fn type_non_generic_to_program(
-            &self,
-        ) -> impl crate::types::TypeInProgram<TypeNonGeneric = Self> {
+        fn type_non_generic_to_program(&self) -> Self::TypeToProgram<'_> {
             crate::types::TypeNonGenericToProgram(self, TypeOfFiniteFloat::to_ts)
         }
         type TopLevelInputTypeNonGeneric = Self::TopLevelInputType;
