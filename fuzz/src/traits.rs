@@ -4,20 +4,19 @@ use arbitrary::Arbitrary;
 use typed_quote::{IntoTokens, ToTokens, quote};
 
 use crate::{
-    default_mutator::{DefaultMutateWithLimit, GenerateWithLimit},
+    default_mutator::GenerateWithLimit,
     generic_type::{
-        GenericType, GenericTypeMutator, GenericTypeToProgram, InputTypesOfGeneric,
-        InputTypesOfGenericToProgram,
+        GenericType, GenericTypeToProgram, InputTypesOfGeneric, InputTypesOfGenericToProgram,
     },
     never_type::{DefineNeverType, NeverType},
     program::{GeneratingSampleInputs, ProgramContext},
     types::{
         CJsonArrayOfIter, CJsonChainArray, CJsonChainObject, CJsonChainString, CJsonEither,
-        CJsonEmptyArray, CJsonEmptyObject, CJsonObjectOfIter, CJsonTuple, ErasedTypeInProgram,
-        ExternEither, FiniteFloat, Float, GeneratedGenericType, Int, JsonLiteral, Tuple, Type,
-        TypeInProgram, TypeNonGeneric, TypeNonGenericIntoType, TypeNonGenericSized, TypeOfArc,
-        TypeOfArray, TypeOfBox, TypeOfOption, TypeOfRc, TypeOfRef, TypeOfSlice, TypeOfStr,
-        TypeOfString, TypeOfVec, TypeSized,
+        CJsonEmptyArray, CJsonEmptyObject, CJsonObjectOfIter, CJsonTuple, ExternEither,
+        FiniteFloat, Float, GeneratedGenericType, Int, JsonLiteral, Tuple, Type, TypeInProgram,
+        TypeNonGeneric, TypeNonGenericIntoType, TypeNonGenericSized, TypeOfArc, TypeOfArray,
+        TypeOfBox, TypeOfOption, TypeOfRc, TypeOfRef, TypeOfSlice, TypeOfStr, TypeOfString,
+        TypeOfVec, TypeSized,
     },
     value_from_input::{
         ValueFromInputOfTrait, ValueFromInputOfTraitInputTypes,
@@ -272,55 +271,6 @@ macro_rules! ident_list {
     // };
 }
 
-macro_rules! define_enum_to_program {
-    (
-        $(#$attr:tt)*
-        $vis:vis enum $EnumName:ident
-        $(generic {$Generic:ident($GenericTy:ty)})?
-        TypeNonGeneric { $TypeNonGeneric:ty }
-        tts[$({$Variant:ident $($bounds:tt)*})*]
-        ident_list[$($Ident:ident)*]
-        TraitNameForTrace $TraitNameForTrace:ident
-    ) => {
-        $(#$attr)*
-        $vis enum $EnumName <$($Ident : $($bounds)*,)*> {
-            $($Generic($GenericTy),)?
-            $($Variant($Ident),)*
-        }
-
-        impl<$($Ident : $($bounds)*,)*> TypeInProgram for $EnumName<$($Ident,)*> {
-            fn to_ty(&self) -> impl IntoTokens {
-                match self {
-                    $(
-                    Self::$Generic(this) => this.to_ty().into_token_stream2(),
-                    )?
-                    $(
-                    Self::$Variant(this) => this.to_ty().into_token_stream2(),
-                    )*
-                }
-            }
-
-            type TypeNonGeneric = $TypeNonGeneric;
-
-            fn generate_sample_inputs<'a, 'g>(
-                &'a self,
-                g: GeneratingSampleInputs<'g>,
-            ) -> mutatis::Result<GeneratedGenericType<'a, 'g, Self::TypeNonGeneric>> {
-                #[cfg(trace_fuzz_mutate)]
-                eprintln!(concat!("TypeInProgram::generate_sample_inputs for ", stringify!($TraitNameForTrace), " ", stringify!($EnumName)));
-                match self {
-                    $(
-                    Self::$Generic(this) => this.generate_sample_inputs(g).map(|v| v.into_owned()),
-                    )?
-                    $(
-                    Self::$Variant(this) => this.generate_sample_inputs(g).map(|v| <$TypeNonGeneric>::$Variant(Box::new(v.into_owned()))),
-                    )*
-                }.map(GeneratedGenericType::Owned)
-            }
-        }
-    };
-}
-
 macro_rules! define_value_to_program {
     (
         $(#$attr:tt)*
@@ -539,31 +489,65 @@ macro_rules! define {
             }
             }
 
-            ident_list! {
-                [$({$TraitVariant TypeInProgram<TypeNonGeneric = <$VariantType as Type>::NonGeneric>})+]
-                macro_bang { define_enum_to_program! }
-                prepend {
-                    $vis enum TraitTypesToProgram
-                    generic {
-                        __Generic(GenericTypeToProgram<$TraitName>)
+            // ident_list! {
+            //     [$({$TraitVariant TypeInProgram<TypeNonGeneric = <$VariantType as Type>::NonGeneric>})+]
+            //     macro_bang { define_enum_to_program! }
+            //     prepend {
+            //         $vis enum TraitTypesToProgram
+            //         generic {
+            //             __Generic(GenericTypeToProgram<$TraitName>)
+            //         }
+            //         TypeNonGeneric { TraitTypesNonGeneric }
+            //     }
+            //     append { TraitNameForTrace $TraitName }
+            // }
+
+            $vis enum TraitTypesToProgram<'a> {
+                __Generic(GenericTypeToProgram<$TraitName>),
+                $(
+                $TraitVariant(Box<
+                    <$VariantType as Type>::TypeToProgram<'a>
+                >),
+                )+
+            }
+
+            impl TypeInProgram for TraitTypesToProgram<'_> {
+                fn to_ty(&self) -> impl IntoTokens {
+                    match self {
+                        Self::__Generic(this) => this.to_ty().into_token_stream2(),
+                        $(
+                        Self::$TraitVariant(this) => this.to_ty().into_token_stream2(),
+                        )*
                     }
-                    TypeNonGeneric { TraitTypesNonGeneric }
                 }
-                append { TraitNameForTrace $TraitName }
+
+                type TypeNonGeneric = TraitTypesNonGeneric;
+
+                fn generate_sample_inputs<'a, 'g>(
+                    &'a self,
+                    g: GeneratingSampleInputs<'g>,
+                ) -> mutatis::Result<GeneratedGenericType<'a, 'g, Self::TypeNonGeneric>> {
+                    #[cfg(trace_fuzz_mutate)]
+                    eprintln!(concat!("TypeInProgram::generate_sample_inputs for ", stringify!($TraitName), " TraitInputTypesToProgram"));
+                    match self {
+                        Self::__Generic(this) => this.generate_sample_inputs(g).map(|v| v.into_owned()),
+                        $(
+                        Self::$TraitVariant(this) => this.generate_sample_inputs(g).map(|v| <Self::TypeNonGeneric>::$TraitVariant(Box::new(v.into_owned()))),
+                        )*
+                    }.map(GeneratedGenericType::Owned)
+                }
             }
 
             impl Type for TraitTypes {
                 type ValueMaybeFromInput = ValueMaybeFromInputOfTraitTypes;
                 type NonGeneric = TraitTypesNonGeneric;
-                type TypeToProgram<'a> = TraitTypesToProgram<$(
-                    Box<dyn 'a + ErasedTypeInProgram<ErasedTypeNonGeneric = <$VariantType as Type>::NonGeneric>>,
-                )+>;
+                type TypeToProgram<'a> = TraitTypesToProgram<'a>;
                 fn type_to_program(&self, ctx: ProgramContext<'_, '_>) -> Self::TypeToProgram<'_> {
                     match self {
                         Self::__Generic(ty) => TraitTypesToProgram::__Generic(ty.to_program(ctx)),
                         $(
                         Self::$TraitVariant(ty) => TraitTypesToProgram::$TraitVariant(
-                            Box::new(ty.type_to_program(ctx)) as Box<dyn ErasedTypeInProgram<ErasedTypeNonGeneric = <$VariantType as Type>::NonGeneric>>
+                            Box::new(ty.type_to_program(ctx))
                         ),
                         )+
                     }
@@ -742,41 +726,75 @@ macro_rules! define {
                 )+}
                 }
 
-                ident_list! {
-                    [$({
-                        $TraitVariant
-                        TypeInProgram<
-                            TypeNonGeneric = <
-                                <$VariantType as Type>::TopLevelInputType
-                                as TypeSized
-                            >::NonGenericSized
-                        >
-                    })+]
-                    macro_bang { define_enum_to_program! }
-                    prepend {
-                        $vis enum TraitInputTypesToProgram
-                        generic {
-                            __Generic(InputTypesOfGenericToProgram<$TraitName>)
+                // ident_list! {
+                //     [$({
+                //         $TraitVariant
+                //         TypeInProgram<
+                //             TypeNonGeneric = <
+                //                 <$VariantType as Type>::TopLevelInputType
+                //                 as Type
+                //             >::NonGeneric
+                //         >
+                //     })+]
+                //     macro_bang { define_enum_to_program! }
+                //     prepend {
+                //         $vis enum TraitInputTypesToProgram
+                //         generic {
+                //             __Generic(InputTypesOfGenericToProgram<$TraitName>)
+                //         }
+                //         TypeNonGeneric { TraitInputTypesNonGeneric }
+                //     }
+                //     append { TraitNameForTrace $TraitName }
+                // }
+
+                $vis enum TraitInputTypesToProgram<'a> {
+                    __Generic(InputTypesOfGenericToProgram<$TraitName>),
+                    $(
+                    $TraitVariant(Box<
+                        <<$VariantType as Type>::TopLevelInputType as Type>::TypeToProgram<'a>
+                    >),
+                    )+
+                }
+
+                impl TypeInProgram for TraitInputTypesToProgram<'_> {
+                    fn to_ty(&self) -> impl IntoTokens {
+                        match self {
+                            Self::__Generic(this) => this.to_ty().into_token_stream2(),
+                            $(
+                            Self::$TraitVariant(this) => this.to_ty().into_token_stream2(),
+                            )*
                         }
-                        TypeNonGeneric { TraitInputTypesNonGeneric }
                     }
-                    append { TraitNameForTrace $TraitName }
+
+                    type TypeNonGeneric = TraitInputTypesNonGeneric;
+
+                    fn generate_sample_inputs<'a, 'g>(
+                        &'a self,
+                        g: GeneratingSampleInputs<'g>,
+                    ) -> mutatis::Result<GeneratedGenericType<'a, 'g, Self::TypeNonGeneric>> {
+                        #[cfg(trace_fuzz_mutate)]
+                        eprintln!(concat!("TypeInProgram::generate_sample_inputs for ", stringify!($TraitName), " TraitInputTypesToProgram"));
+                        match self {
+                            Self::__Generic(this) => this.generate_sample_inputs(g).map(|v| v.into_owned()),
+                            $(
+                            Self::$TraitVariant(this) => this.generate_sample_inputs(g).map(|v| <Self::TypeNonGeneric>::$TraitVariant(Box::new(v.into_owned()))),
+                            )*
+                        }.map(GeneratedGenericType::Owned)
+                    }
                 }
 
                 impl Type for TraitInputTypes {
                     type ValueMaybeFromInput = ValueMaybeFromInputOfTraitInputTypes;
                     type NonGeneric = TraitInputTypesNonGeneric;
-                    type TypeToProgram<'a> = TraitInputTypesToProgram<$(
-                        Box<dyn 'a + ErasedTypeInProgram<ErasedTypeNonGeneric =
-                            <<$VariantType as Type>::TopLevelInputType as Type>::NonGeneric
-                        >>,
-                    )+>;
+                    type TypeToProgram<'a> = TraitInputTypesToProgram<'a>;
                     fn type_to_program(&self, ctx: ProgramContext<'_, '_>) -> Self::TypeToProgram<'_> {
                         match self {
                             Self::__Generic(ty) => TraitInputTypesToProgram::__Generic(ty.to_program(ctx)),
                             $(
                             Self::$TraitVariant(ty) => TraitInputTypesToProgram::$TraitVariant(
-                                Box::new(ty.type_to_program(ctx)) as Box<dyn ErasedTypeInProgram<ErasedTypeNonGeneric = _>>
+                                Box::new(
+                                    <<$VariantType as Type>::TopLevelInputType as Type>::type_to_program(ty, ctx)
+                                )
                             ),
                             )+
                         }
