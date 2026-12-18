@@ -275,19 +275,19 @@ macro_rules! define_value_to_program {
     (
         $(#$attr:tt)*
         $vis:vis enum $EnumName:ident
-        $(from_input {$FromInput:ident($FromInputTy:ty)})?
+        $(from_input {$(<$from_input:lifetime>)? $FromInput:ident($FromInputTy:ty)})?
         $(Sized $Sized:tt)?
         tts[$({$Variant:ident $($bounds:tt)*})*]
         ident_list[$($Ident:ident)*]
         TraitNameForTrace $TraitNameForTrace:ident
     ) => {
         $(#$attr)*
-        $vis enum $EnumName <$($Ident : $($bounds)*,)*> {
+        $vis enum $EnumName <$($($from_input,)?)? $($Ident : $($bounds)*,)*> {
             $($FromInput($FromInputTy),)?
             $($Variant($Ident),)*
         }
 
-        impl<$($Ident : $($bounds)*,)*> ValueInProgram for $EnumName<$($Ident,)*> {
+        impl<$($($from_input,)?)? $($Ident : $($bounds)*,)*> ValueInProgram for $EnumName<$($($from_input,)?)? $($Ident,)*> {
             fn ty(&self) -> impl IntoTokens {
                 match self {
                     $(
@@ -399,7 +399,7 @@ macro_rules! define_value_to_program {
         }
 
         expand_if_else! {[$($Sized)?]{
-            impl<$($Ident : $($bounds)*,)*> ValueInProgramSized for $EnumName<$($Ident,)*> {
+            impl<$($($from_input,)?)? $($Ident : $($bounds)*,)*> ValueInProgramSized for $EnumName<$($($from_input,)?)? $($Ident,)*> {
                 fn to_expr(&self) -> impl IntoTokens {
                     match self {
                         $(
@@ -906,7 +906,8 @@ macro_rules! define {
                     prepend {
                         $vis enum ValueMaybeFromInputOfTraitInputTypesToProgram
                         from_input {
-                            __FromInput(ValueFromInputOfTraitInputTypesToProgram<$TraitName>)
+                            <'a>
+                            __FromInput(ValueFromInputOfTraitInputTypesToProgram<'a, $TraitName>)
                         }
                         Sized {}
                     }
@@ -921,7 +922,12 @@ macro_rules! define {
                         ctx: ProgramContext<'_, '_>,
                     ) -> impl use<'a, 'b> + ValueInProgramSized {
                         match self {
-                            Self::__FromInput(val) => ValueMaybeFromInputOfTraitInputTypesToProgram::__FromInput(val.to_program(ctx)),
+                            Self::__FromInput(val) => ValueMaybeFromInputOfTraitInputTypesToProgram::__FromInput({
+                                let TraitInputTypesToProgram::__Generic(ty) = ty else {
+                                    unreachable!()
+                                };
+                                val.to_program(ty, ctx)
+                            }),
                             $(
                             Self::$TraitVariant(val) => ValueMaybeFromInputOfTraitInputTypesToProgram::$TraitVariant(
                                 Box::new({
@@ -1026,7 +1032,8 @@ macro_rules! define {
                         prepend {
                             $vis enum ValueMaybeFromInputOfTraitTypesToProgram
                             from_input {
-                                __FromInput(ValueFromInputOfTraitMaybeSizedToProgram<$TraitName>)
+                                <'a>
+                                __FromInput(ValueFromInputOfTraitMaybeSizedToProgram<'a, $TraitName>)
                             }
                         }
                         append { TraitNameForTrace $TraitName }
@@ -1039,7 +1046,8 @@ macro_rules! define {
                         prepend {
                             $vis enum ValueMaybeFromInputOfTraitTypesToProgram
                             from_input {
-                                __FromInput(ValueFromInputOfTraitToProgram<$TraitName>)
+                                <'a>
+                                __FromInput(ValueFromInputOfTraitToProgram<'a, $TraitName>)
                             }
                             Sized {}
                         }
@@ -1063,7 +1071,12 @@ macro_rules! define {
                     expand_if_else! {
                         [$($TraitNameForSized)?] // missing $TraitNameForSized means $TraitName is Sized
                         {match self {
-                            Self::__FromInput(this) => ValueMaybeFromInputOfTraitTypesToProgram::__FromInput(this.to_program(ctx)),
+                            Self::__FromInput(this) => ValueMaybeFromInputOfTraitTypesToProgram::__FromInput({
+                                let TraitTypesToProgram::__Generic(ty) = ty else {
+                                    unreachable!()
+                                };
+                                this.to_program(ty, ctx)
+                            }),
                             $(
                             Self::$TraitVariant(this) => ValueMaybeFromInputOfTraitTypesToProgram::$TraitVariant(
                                 Box::new({
@@ -1076,7 +1089,12 @@ macro_rules! define {
                             )+
                         }}
                         {match self {
-                            Self::__FromInput(this) => ValueMaybeFromInputOfTraitTypesToProgram::__FromInput(this.to_program(ctx)),
+                            Self::__FromInput(this) => ValueMaybeFromInputOfTraitTypesToProgram::__FromInput({
+                                let TraitTypesToProgram::__Generic(ty) = ty else {
+                                    unreachable!()
+                                };
+                                this.to_program(ty, ctx)
+                            }),
                             $(
                             Self::$TraitVariant(this) => ValueMaybeFromInputOfTraitTypesToProgram::$TraitVariant(
                                 Box::new({

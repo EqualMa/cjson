@@ -159,12 +159,12 @@ pub(crate) struct ValueFromInputOfTrait<B: DefineSizedBounds> {
     ty: GenericType<B>,
 }
 
-pub(crate) struct ValueFromInputOfTraitToProgram<B: DefineSizedBounds> {
-    ty: GenericTypeToProgram<B>,
+pub(crate) struct ValueFromInputOfTraitToProgram<'a, B: DefineSizedBounds> {
+    ty: &'a GenericTypeToProgram<B>,
     arg: DefinedArgument,
 }
 
-impl<B: DefineSizedBounds> ValueInProgram for ValueFromInputOfTraitToProgram<B> {
+impl<B: DefineSizedBounds> ValueInProgram for ValueFromInputOfTraitToProgram<'_, B> {
     fn ty(&self) -> impl IntoTokens {
         self.ty.to_ty()
     }
@@ -182,7 +182,7 @@ impl<B: DefineSizedBounds> ValueInProgram for ValueFromInputOfTraitToProgram<B> 
     }
 }
 
-impl<B: DefineSizedBounds> ValueInProgramSized for ValueFromInputOfTraitToProgram<B> {
+impl<B: DefineSizedBounds> ValueInProgramSized for ValueFromInputOfTraitToProgram<'_, B> {
     fn to_expr(&self) -> impl IntoTokens {
         self.arg.name()
     }
@@ -197,11 +197,11 @@ impl<B: DefineSizedBounds> ValueFromInputOfTrait<B> {
         &self.ty
     }
 
-    pub(crate) fn to_program(
-        &self,
+    pub(crate) fn to_program<'a>(
+        &'a self,
+        ty: &'a GenericTypeToProgram<B>,
         mut ctx: ProgramContext<'_, '_>,
-    ) -> ValueFromInputOfTraitToProgram<B> {
-        let ty = self.ty.to_program(ctx.as_mut());
+    ) -> ValueFromInputOfTraitToProgram<'a, B> {
         let arg = ctx.define_arg(ty.to_ty().into_token_stream2());
         ValueFromInputOfTraitToProgram { ty, arg }
     }
@@ -222,12 +222,12 @@ pub(crate) struct ValueFromInputOfTraitMaybeSized<B: DefineBounds> {
     ty: GenericType<B>,
 }
 
-pub(crate) struct ValueFromInputOfTraitMaybeSizedToProgram<B: DefineBounds> {
-    ty: GenericTypeToProgram<B>,
+pub(crate) struct ValueFromInputOfTraitMaybeSizedToProgram<'a, B: DefineBounds> {
+    ty: &'a GenericTypeToProgram<B>,
     arg: DefinedArgument,
 }
 
-impl<B: DefineBounds> ValueInProgram for ValueFromInputOfTraitMaybeSizedToProgram<B> {
+impl<B: DefineBounds> ValueInProgram for ValueFromInputOfTraitMaybeSizedToProgram<'_, B> {
     fn ty(&self) -> impl IntoTokens {
         self.ty.to_ty()
     }
@@ -277,11 +277,11 @@ impl<B: DefineBounds> ValueFromInputOfTraitMaybeSized<B> {
         &self.ty
     }
 
-    pub(crate) fn to_program(
-        &self,
+    pub(crate) fn to_program<'a>(
+        &'a self,
+        ty: &'a GenericTypeToProgram<B>,
         mut ctx: ProgramContext<'_, '_>,
-    ) -> ValueFromInputOfTraitMaybeSizedToProgram<B> {
-        let ty = self.ty.to_program(ctx.as_mut());
+    ) -> ValueFromInputOfTraitMaybeSizedToProgram<'a, B> {
         let arg = ctx.define_arg(ty.to_ty().into_token_stream2());
         ValueFromInputOfTraitMaybeSizedToProgram { ty, arg }
     }
@@ -397,12 +397,12 @@ pub(crate) struct ValueFromInputOfTraitInputTypes<B: DefineBounds> {
     #[borsh(bound(serialize = "", deserialize = ""))]
     ty: InputTypesOfGeneric<B>,
 }
-pub(crate) struct ValueFromInputOfTraitInputTypesToProgram<B: DefineBounds> {
-    ty: InputTypesOfGenericToProgram<B>,
+pub(crate) struct ValueFromInputOfTraitInputTypesToProgram<'a, B: DefineBounds> {
+    ty: &'a InputTypesOfGenericToProgram<B>,
     arg: DefinedArgument,
 }
 
-impl<B: DefineBounds> ValueInProgram for ValueFromInputOfTraitInputTypesToProgram<B> {
+impl<B: DefineBounds> ValueInProgram for ValueFromInputOfTraitInputTypesToProgram<'_, B> {
     fn ty(&self) -> impl IntoTokens {
         self.ty.to_ty()
     }
@@ -420,7 +420,7 @@ impl<B: DefineBounds> ValueInProgram for ValueFromInputOfTraitInputTypesToProgra
     }
 }
 
-impl<B: DefineBounds> ValueInProgramSized for ValueFromInputOfTraitInputTypesToProgram<B> {
+impl<B: DefineBounds> ValueInProgramSized for ValueFromInputOfTraitInputTypesToProgram<'_, B> {
     fn to_expr(&self) -> impl IntoTokens {
         self.arg.name()
     }
@@ -434,11 +434,11 @@ impl<B: DefineBounds> ValueFromInputOfTraitInputTypes<B> {
         &self.ty
     }
 
-    pub(crate) fn to_program(
-        &self,
+    pub(crate) fn to_program<'a>(
+        &'a self,
+        ty: &'a InputTypesOfGenericToProgram<B>,
         mut ctx: ProgramContext<'_, '_>,
-    ) -> ValueFromInputOfTraitInputTypesToProgram<B> {
-        let ty = self.ty.to_program(ctx.as_mut());
+    ) -> ValueFromInputOfTraitInputTypesToProgram<'a, B> {
         let arg = ctx.define_arg(ty.to_ty().into_token_stream2());
         ValueFromInputOfTraitInputTypesToProgram { ty, arg }
     }

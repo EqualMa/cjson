@@ -327,3 +327,6 @@ impl Arbitrary<'_> for ArrayLen {
         u8::size_hint(depth)
     }
 }
+
+#[cfg(test)]
+mod tests;
