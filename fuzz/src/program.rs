@@ -253,6 +253,14 @@ impl_many!({
 
 impl ProgramContext<'_, '_> {
     pub(crate) fn define_generic_type<B: DefineBounds>(&mut self) -> DefinedGenericType {
+        if cfg!(cjson_fuzz_trace_define_generic_type) {
+            eprintln!(
+                "define_generic_type {}: {}",
+                std::any::type_name::<B>(),
+                std::backtrace::Backtrace::force_capture()
+            );
+        }
+
         let bounds = B::define_bounds(self.as_mut()).into_token_stream2();
         let index = self.generic_types.len();
         let name = format!("T{}I{index}", self.prefix_lowercase.0);
