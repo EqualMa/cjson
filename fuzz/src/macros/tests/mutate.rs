@@ -19,7 +19,11 @@ fn mutate_macro_json() {
     () = session.mutate(&mut value).unwrap();
 
     let mut ctx = ProgramContextOwned::new(NameLowercase::test0());
-    let value = value.to_program(ctx.as_mut());
+
+    let ty = value.get_type();
+    let ty = <MacroJson as ToProgram>::type_to_program(&ty, ctx.as_mut());
+
+    let value = value.to_program(&ty, ctx.as_mut());
 
     let ts = value.to_tokens().into_token_stream2();
     eprintln!("{ts}")

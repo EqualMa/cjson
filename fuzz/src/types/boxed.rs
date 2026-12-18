@@ -132,19 +132,26 @@ impl<T: Value> Value for Boxed<T> {
         self.0.mutate_without_mutating_type(limit, mutations)
     }
 
-    fn value_to_program(&self, ctx: ProgramContext<'_, '_>) -> impl use<'_, T> + ValueInProgram {
-        Box::new(T::value_to_program(self, ctx)) as Box<dyn '_ + ErasedValueInProgram>
+    fn value_to_program<'a, 'b>(
+        &'a self,
+        BoxedTypeToProgram(ty): &'a <Self::Type as Type>::TypeToProgram<'b>,
+        ctx: ProgramContext<'_, '_>,
+    ) -> impl use<'a, 'b, T> + ValueInProgram {
+        Box::new(T::value_to_program(self, ty, ctx))
+        // as Box<dyn 'a + ErasedValueInProgram>
     }
 }
 
 impl<T: ValueSized> ValueSized for Boxed<T> {
     type TypeSized = Boxed<T::TypeSized>;
 
-    fn value_sized_to_program(
-        &self,
+    fn value_sized_to_program<'a, 'b>(
+        &'a self,
+        BoxedTypeToProgram(ty): &'a <Self::Type as Type>::TypeToProgram<'b>,
         ctx: ProgramContext<'_, '_>,
-    ) -> impl use<'_, T> + ValueInProgramSized {
-        Box::new(T::value_sized_to_program(self, ctx)) as Box<dyn '_ + ErasedValueInProgramSized>
+    ) -> impl use<'a, 'b, T> + ValueInProgramSized {
+        Box::new(T::value_sized_to_program(self, ty, ctx))
+        // as Box<dyn '_ + ErasedValueInProgramSized>
     }
 }
 

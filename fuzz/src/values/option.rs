@@ -6,6 +6,7 @@ use crate::{
     default_mutator::Limit,
     program::ProgramContext,
     types::{DynTokens, Type, TypeInProgram, TypeNonGeneric, TypeOfOption, WrapInnerType as _},
+    utils::my_cow::MyCow,
     values::{
         Value, ValueInProgram, ValueInProgramSized, ValueNotFromInput, ValueNotFromInputSized,
         ValueSized,
@@ -148,14 +149,18 @@ impl<V: ValueSized> Value for ValueOfOption<V> {
 
 impl<V: ValueSized> ValueSized for ValueOfOption<V> {
     type TypeSized = Self::Type;
-    fn value_sized_to_program(
-        &self,
+    fn value_sized_to_program<'a, 'b>(
+        &'a self,
+        ty: &'a <Self::Type as Type>::TypeToProgram<'b>,
         ctx: ProgramContext<'_, '_>,
-    ) -> impl use<'_, V> + ValueInProgramSized {
+    ) -> impl use<'a, 'b, V> + ValueInProgramSized {
+        let ty_some = &ty.0;
         match self {
-            ValueOfOption::Some(v) => ValueOfOptionToProgram::Some(v.value_sized_to_program(ctx)),
-            ValueOfOption::None { ty_some } => ValueOfOptionToProgram::None {
-                ty_some: ty_some.type_to_program(ctx),
+            ValueOfOption::Some(v) => {
+                ValueOfOptionToProgram::Some(v.value_sized_to_program(ty_some, ctx))
+            }
+            ValueOfOption::None { ty_some: _ } => ValueOfOptionToProgram::None {
+                ty_some: MyCow::Borrowed(ty_some),
             },
         }
     }

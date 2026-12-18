@@ -12,7 +12,21 @@ use crate::{
 };
 
 #[derive(Debug)]
-pub struct Sample<'a>(SampleErasedInner<'a>);
+pub struct Sample<'a>(SampleInner<'a>);
+
+// type SampleInner<'a> = SampleErasedInner<'a>;
+
+#[derive(Debug)]
+struct SampleInner<'a> {
+    code: TokenStream,
+    _phantom: std::marker::PhantomData<&'a ()>,
+}
+
+impl<'a> SampleInner<'a> {
+    fn code_to_string(&self) -> String {
+        self.code.to_string()
+    }
+}
 
 impl<'a> Sample<'a> {
     pub fn code_to_string(&self) -> String {
@@ -25,6 +39,21 @@ struct SampleTyped<T: ?Sized> {
     /// At least one.
     groups_of_sample_inputs: Vec<SampleInputs>,
     json_in_program: T,
+}
+
+impl<T> SampleTyped<T> {
+    fn map_json_in_program<R>(self, f: impl FnOnce(T) -> R) -> SampleTyped<R> {
+        let Self {
+            ctx,
+            groups_of_sample_inputs,
+            json_in_program,
+        } = self;
+        SampleTyped {
+            ctx,
+            groups_of_sample_inputs,
+            json_in_program: f(json_in_program),
+        }
+    }
 }
 
 impl<T: ?Sized> std::fmt::Debug for SampleTyped<T> {
@@ -64,26 +93,60 @@ impl<'a> Mutate<Sample<'a>> for SampleMutator<'a> {
 
 impl<'a> Generate<Sample<'a>> for SampleMutator<'a> {
     fn generate(&mut self, cx: &mut mutatis::Context) -> mutatis::Result<Sample<'a>> {
-        SampleTyped::new(
+        let mut init = SampleTypedNewInit::default();
+        let sample = SampleTyped::new(
             self.name.clone(),
             self.json_write_source,
             Limit::new(self.limit),
             cx,
-        )
-        .map(|v| Sample(v.erase()))
+            &mut init,
+        )?;
+
+        Ok(Sample(SampleInner {
+            code: sample.to_code(),
+            _phantom: std::marker::PhantomData,
+        }))
+    }
+}
+
+#[derive(Default)]
+struct SampleTypedNewInit<'b> {
+    ty: Init<<JsonWriteSource as ToProgram>::Type>,
+    ty_to_program: Init<<JsonWriteSource as ToProgram>::TypeToProgram<'b>>,
+}
+
+struct Init<T>(Option<T>);
+
+impl<T> Default for Init<T> {
+    fn default() -> Self {
+        Self(None)
+    }
+}
+
+impl<T> Init<T> {
+    fn insert(&mut self, v: T) -> &mut T {
+        assert!(self.0.is_none());
+        self.0.insert(v)
     }
 }
 
 impl SampleTyped<()> {
-    pub(crate) fn new<'a, 'limit>(
+    fn new<'a: 'b, 'b>(
         name: NameLowercase,
         json: &'a JsonWriteSource,
         limit: Limit,
         cx: &mut mutatis::Context,
+        init: &'a mut SampleTypedNewInit<'b>,
     ) -> mutatis::Result<SampleTyped<impl use<'a> + AnythingInProgram>> {
         let mut ctx = ProgramContextOwned::new(name);
 
-        let json_in_program = json.to_program(ctx.as_mut());
+        let ty = json.get_type();
+        let ty = init.ty.insert(ty);
+
+        let ty = <JsonWriteSource as ToProgram>::type_to_program(ty, ctx.as_mut());
+        let ty = init.ty_to_program.insert(ty);
+
+        let json_in_program = json.to_program(ty, ctx.as_mut());
 
         let ctx = ctx.finish();
 

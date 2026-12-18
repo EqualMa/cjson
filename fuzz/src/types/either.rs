@@ -10,7 +10,7 @@ use crate::{
         GeneratedGenericType, Type, TypeInProgram, TypeNonGeneric, TypeNonGenericIntoType,
         TypeNonGenericSized, TypeSized,
     },
-    utils::impl_many,
+    utils::{impl_many, my_cow::MyCow},
     values::{
         Value, ValueInProgram, ValueInProgramSized, ValueNotFromInput, ValueNotFromInputSized,
         ValueSized, impl_pointer_value_not_from_input_to_into_tokens,
@@ -328,13 +328,20 @@ impl_many!({
     impl<T: ValueSized> ValueSized for VALUE_EITHER<T> {
         type TypeSized = Self::Type;
 
-        fn value_sized_to_program(
-            &self,
-            mut ctx: ProgramContext<'_, '_>,
-        ) -> impl use<'_, T> + ValueInProgramSized {
+        fn value_sized_to_program<'a, 'b>(
+            &'a self,
+            ty: &'a <Self::Type as Type>::TypeToProgram<'b>,
+            ctx: ProgramContext<'_, '_>,
+        ) -> impl use<'a, 'b, T> + ValueInProgramSized {
+            let (ty_val, ty_other) = if self.is_a {
+                (&ty.a, &ty.b)
+            } else {
+                (&ty.b, &ty.a)
+            };
+
             EitherValueToProgram {
-                ty_other: self.ty_other.type_to_program(ctx.as_mut()),
-                val: self.val.value_sized_to_program(ctx.as_mut()),
+                ty_other: MyCow::Borrowed(ty_other),
+                val: self.val.value_sized_to_program(ty_val, ctx),
                 is_a: self.is_a,
             }
         }

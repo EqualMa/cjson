@@ -120,10 +120,11 @@ impl<T: DefineNeverType> Value for PanicAsNever<T> {
 
 impl<T: DefineNeverType> ValueSized for PanicAsNever<T> {
     type TypeSized = Self::Type;
-    fn value_sized_to_program(
-        &self,
+    fn value_sized_to_program<'a, 'b>(
+        &'a self,
+        _: &'a <Self::Type as Type>::TypeToProgram<'b>,
         _: ProgramContext<'_, '_>,
-    ) -> impl use<'_, T> + ValueInProgramSized {
+    ) -> impl use<'a, 'b, T> + ValueInProgramSized {
         self.value_not_from_input_sized_to_program()
     }
 }

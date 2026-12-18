@@ -69,12 +69,7 @@ impl Value for bool {
 
 impl ValueSized for bool {
     type TypeSized = Self::Type;
-    fn value_sized_to_program(
-        &self,
-        _: ProgramContext<'_, '_>,
-    ) -> impl use<'_> + ValueInProgramSized {
-        self.value_not_from_input_sized_to_program()
-    }
+    crate::values::impl_value_sized_to_program_not_from_input! {}
 }
 
 impl ValueNotFromInput for bool {

@@ -234,13 +234,14 @@ impl_many!({
 
     impl<V: ValueSized> ValueSized for CHAIN<V> {
         type TypeSized = Self::Type;
-        fn value_sized_to_program(
-            &self,
+        fn value_sized_to_program<'a, 'b>(
+            &'a self,
+            ChainTypeToProgram(ty_a, ty_b): &'a <Self::Type as Type>::TypeToProgram<'b>,
             mut ctx: crate::program::ProgramContext<'_, '_>,
-        ) -> impl use<'_, V> + ValueInProgramSized {
+        ) -> impl use<'a, 'b, V> + ValueInProgramSized {
             ChainValueToProgram(
-                self.0.value_sized_to_program(ctx.as_mut()),
-                self.1.value_sized_to_program(ctx.as_mut()),
+                self.0.value_sized_to_program(ty_a, ctx.as_mut()),
+                self.1.value_sized_to_program(ty_b, ctx.as_mut()),
             )
         }
     }

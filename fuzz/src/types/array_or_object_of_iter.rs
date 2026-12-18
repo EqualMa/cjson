@@ -97,11 +97,13 @@ impl_many!({
 
     impl<T: ValueSized> ValueSized for OF_ITER<T> {
         type TypeSized = Self::Type;
-        fn value_sized_to_program(
-            &self,
+        fn value_sized_to_program<'a, 'b>(
+            &'a self,
+            ty: &'a <Self::Type as super::Type>::TypeToProgram<'b>,
             ctx: crate::program::ProgramContext<'_, '_>,
-        ) -> impl use<'_, T> + ValueInProgramSized {
-            WrapValueToProgram(self.0.value_sized_to_program(ctx))
+        ) -> impl use<'a, 'b, T> + ValueInProgramSized {
+            let ty = &ty.0;
+            WrapValueToProgram(self.0.value_sized_to_program(ty, ctx))
         }
     }
 

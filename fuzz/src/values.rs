@@ -45,11 +45,24 @@ macro_rules! impl_to_expr_of_pointer {
 
 macro_rules! impl_pointer_value_to_program {
     ($($captures:tt)*) => {
-        fn value_to_program(
-            &self,
+        fn value_to_program<'value_to_program_a, 'value_to_program_b>(
+            &'value_to_program_a self,
+            ty: &'value_to_program_a <Self::Type as crate::types::Type>::TypeToProgram<'value_to_program_b>,
             ctx: crate::program::ProgramContext<'_, '_>,
-        ) -> impl use<$($captures)*> + crate::values::ValueInProgram {
-            self.value_sized_to_program(ctx)
+        ) -> impl use<'value_to_program_a, 'value_to_program_b, $($captures)*> + crate::values::ValueInProgram {
+            self.value_sized_to_program(ty, ctx)
+        }
+    };
+}
+
+macro_rules! impl_value_sized_to_program_not_from_input {
+    ($($captures:tt)*) => {
+        fn value_sized_to_program<'value_to_program_a, 'value_to_program_b>(
+            &'value_to_program_a self,
+            _: &'value_to_program_a <Self::Type as crate::types::Type>::TypeToProgram<'value_to_program_b>,
+            _: crate::program::ProgramContext<'_, '_>,
+        ) -> impl use<'value_to_program_a, 'value_to_program_b, $($captures)*> + crate::values::ValueInProgramSized {
+            self.value_not_from_input_sized_to_program()
         }
     };
 }
@@ -64,7 +77,7 @@ macro_rules! impl_pointer_value_not_from_input_to_into_tokens {
 
 pub(crate) use {
     impl_pointer_value_not_from_input_to_into_tokens, impl_pointer_value_to_program,
-    impl_to_expr_of_pointer,
+    impl_to_expr_of_pointer, impl_value_sized_to_program_not_from_input,
 };
 
 pub(crate) trait AsMutTypeContext<T> {
@@ -281,15 +294,21 @@ pub(crate) trait Value:
         mutations: &mut ::mutatis::Candidates<'_>,
     ) -> ::mutatis::Result<()>;
 
-    fn value_to_program(&self, ctx: ProgramContext<'_, '_>) -> impl use<'_, Self> + ValueInProgram;
+    fn value_to_program<'a, 'b>(
+        &'a self,
+        // TODO: currently the returned value cannot borrow from ty
+        ty: &'a <Self::Type as Type>::TypeToProgram<'b>,
+        ctx: ProgramContext<'_, '_>,
+    ) -> impl use<'a, 'b, Self> + ValueInProgram;
 }
 
 pub(crate) trait ValueSized: Value<Type = Self::TypeSized> {
     type TypeSized: TypeSized;
-    fn value_sized_to_program(
-        &self,
+    fn value_sized_to_program<'a, 'b>(
+        &'a self,
+        ty: &'a <Self::Type as Type>::TypeToProgram<'b>,
         ctx: ProgramContext<'_, '_>,
-    ) -> impl use<'_, Self> + ValueInProgramSized;
+    ) -> impl use<'a, 'b, Self> + ValueInProgramSized;
 }
 
 #[cfg(remove)]
@@ -683,17 +702,22 @@ impl_many!({
             FiniteFloatDefaultMutator.mutate(mutations, self)
         }
 
-        fn value_to_program(&self, ctx: ProgramContext<'_, '_>) -> impl use<'_> + ValueInProgram {
-            self.value_sized_to_program(ctx)
+        fn value_to_program<'a, 'b>(
+            &'a self,
+            ty: &'a <Self::Type as Type>::TypeToProgram<'b>,
+            ctx: ProgramContext<'_, '_>,
+        ) -> impl use<'a, 'b> + ValueInProgram {
+            self.value_sized_to_program(ty, ctx)
         }
     }
 
     impl ValueSized for Finite<F> {
         type TypeSized = Self::Type;
-        fn value_sized_to_program(
-            &self,
+        fn value_sized_to_program<'a, 'b>(
+            &'a self,
+            _: &'a <Self::Type as Type>::TypeToProgram<'b>,
             _: ProgramContext<'_, '_>,
-        ) -> impl use<'_> + ValueInProgramSized {
+        ) -> impl use<'a, 'b> + ValueInProgramSized {
             self.value_not_from_input_sized_to_program()
         }
     }

@@ -915,12 +915,21 @@ macro_rules! define {
 
                 impl ValueSized for ValueMaybeFromInputOfTraitInputTypes {
                     type TypeSized = Self::Type;
-                    fn value_sized_to_program(&self, ctx: ProgramContext<'_, '_>) -> impl use<'_> + ValueInProgramSized {
+                    fn value_sized_to_program<'a, 'b>(
+                        &'a self,
+                        ty: &'a <Self::Type as Type>::TypeToProgram<'b>,
+                        ctx: ProgramContext<'_, '_>,
+                    ) -> impl use<'a, 'b> + ValueInProgramSized {
                         match self {
                             Self::__FromInput(val) => ValueMaybeFromInputOfTraitInputTypesToProgram::__FromInput(val.to_program(ctx)),
                             $(
                             Self::$TraitVariant(val) => ValueMaybeFromInputOfTraitInputTypesToProgram::$TraitVariant(
-                                Box::new(val.value_sized_to_program(ctx)) as Box<dyn ErasedValueInProgramSized>
+                                Box::new({
+                                    let TraitInputTypesToProgram::$TraitVariant(ty) = ty else {
+                                        unreachable!()
+                                    };
+                                    val.value_sized_to_program(ty, ctx)
+                                }) as Box<dyn ErasedValueInProgramSized>
                             ),
                             )+
                         }
@@ -979,9 +988,7 @@ macro_rules! define {
 
                 impl ValueSized for ValueNotFromInputOfTraitInputTypesNonGeneric {
                     type TypeSized = Self::Type;
-                    fn value_sized_to_program(&self, ctx: ProgramContext<'_, '_>) -> impl use<'_> + ValueInProgramSized {
-                        self.value_not_from_input_sized_to_program()
-                    }
+                    crate::values::impl_value_sized_to_program_not_from_input! {}
                 }
 
                 impl ValueNotFromInput for ValueNotFromInputOfTraitInputTypesNonGeneric {
@@ -1042,7 +1049,11 @@ macro_rules! define {
             }
 
             impl ValueMaybeFromInputOfTraitTypes {
-                fn impl_to_program(&self, ctx: ProgramContext<'_, '_>) ->
+                fn impl_to_program<'a, 'b>(
+                    &'a self,
+                    ty: &'a TraitTypesToProgram<'b>,
+                    ctx: ProgramContext<'_, '_>
+                ) ->
                     expand_if_else! {
                         [$($TraitNameForSized)?] // missing $TraitNameForSized means $TraitName is Sized
                         {impl use<'_> + ValueInProgram}
@@ -1055,9 +1066,12 @@ macro_rules! define {
                             Self::__FromInput(this) => ValueMaybeFromInputOfTraitTypesToProgram::__FromInput(this.to_program(ctx)),
                             $(
                             Self::$TraitVariant(this) => ValueMaybeFromInputOfTraitTypesToProgram::$TraitVariant(
-                                Box::new(
-                                    this.value_to_program(ctx)
-                                ) as Box<dyn ErasedValueInProgram>
+                                Box::new({
+                                    let TraitTypesToProgram::$TraitVariant(ty) = ty else {
+                                        unreachable!()
+                                    };
+                                    this.value_to_program(ty, ctx)
+                                }) as Box<dyn ErasedValueInProgram>
                             ),
                             )+
                         }}
@@ -1065,9 +1079,12 @@ macro_rules! define {
                             Self::__FromInput(this) => ValueMaybeFromInputOfTraitTypesToProgram::__FromInput(this.to_program(ctx)),
                             $(
                             Self::$TraitVariant(this) => ValueMaybeFromInputOfTraitTypesToProgram::$TraitVariant(
-                                Box::new(
-                                    this.value_sized_to_program(ctx)
-                                ) as Box<dyn ErasedValueInProgramSized>
+                                Box::new({
+                                    let TraitTypesToProgram::$TraitVariant(ty) = ty else {
+                                        unreachable!()
+                                    };
+                                    this.value_sized_to_program(ty, ctx)
+                                }) as Box<dyn ErasedValueInProgramSized>
                             ),
                             )+
                         }}
@@ -1137,8 +1154,12 @@ macro_rules! define {
                     }
                 }
 
-                fn value_to_program(&self, ctx: ProgramContext<'_, '_>) -> impl use<'_> + ValueInProgram {
-                    self.impl_to_program(ctx)
+                fn value_to_program<'a, 'b>(
+                    &'a self,
+                    ty: &'a <Self::Type as Type>::TypeToProgram<'b>,
+                    ctx: ProgramContext<'_, '_>,
+                ) -> impl use<'a, 'b> + ValueInProgram {
+                    self.impl_to_program(ty, ctx)
                 }
             }
 
@@ -1191,7 +1212,11 @@ macro_rules! define {
                     }
                 }
 
-                fn value_to_program(&self, _: ProgramContext<'_, '_>) -> impl use<'_> + ValueInProgram {
+                fn value_to_program<'a, 'b>(
+                    &'a self,
+                    _: &'a <Self::Type as Type>::TypeToProgram<'b>,
+                    _: ProgramContext<'_, '_>,
+                ) -> impl use<'a, 'b> + ValueInProgram {
                     self.value_not_from_input_to_program()
                 }
             }
@@ -1255,16 +1280,18 @@ macro_rules! define {
 
                 impl ValueSized for ValueMaybeFromInputOfTraitTypes {
                     type TypeSized = Self::Type;
-                    fn value_sized_to_program(&self, ctx: ProgramContext<'_, '_>) -> impl use<'_> + ValueInProgramSized {
-                        self.impl_to_program(ctx)
+                    fn value_sized_to_program<'a, 'b>(
+                        &'a self,
+                        ty: &'a <Self::Type as Type>::TypeToProgram<'b>,
+                        ctx: ProgramContext<'_, '_>,
+                    ) -> impl use<'a, 'b> + ValueInProgramSized {
+                        self.impl_to_program(ty, ctx)
                     }
                 }
 
                 impl ValueSized for ValueNotFromInputOfTraitTypesNonGeneric {
                     type TypeSized = Self::Type;
-                    fn value_sized_to_program(&self, _: ProgramContext<'_, '_>) -> impl use<'_> + ValueInProgramSized {
-                        self.value_not_from_input_sized_to_program()
-                    }
+                    crate::values::impl_value_sized_to_program_not_from_input! {}
                 }
                 impl ValueNotFromInputSized for ValueNotFromInputOfTraitTypesNonGeneric {
                     type TypeNonGenericSized = Self::TypeNonGeneric;

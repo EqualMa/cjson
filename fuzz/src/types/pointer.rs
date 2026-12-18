@@ -168,11 +168,12 @@ impl_many!({
 
     impl<V: Value> ValueSized for POINTER_VALUE<V> {
         type TypeSized = Self::Type;
-        fn value_sized_to_program(
-            &self,
+        fn value_sized_to_program<'a, 'b>(
+            &'a self,
+            PointerTypeToProgram(ty): &'a <Self::Type as Type>::TypeToProgram<'b>,
             ctx: ProgramContext<'_, '_>,
-        ) -> impl use<'_, V> + ValueInProgramSized {
-            POINTER_VALUE_TO_PROGRAM(self.0.value_to_program(ctx))
+        ) -> impl use<'a, 'b, V> + ValueInProgramSized {
+            POINTER_VALUE_TO_PROGRAM(self.0.value_to_program(ty, ctx))
         }
     }
 

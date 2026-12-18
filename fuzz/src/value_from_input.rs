@@ -40,9 +40,13 @@ impl<T: TypeSized> ValueFromInput<T> {
     }
 }
 
-pub(crate) struct ValueFromInputToProgram<'a, T: TypeSized, TY: TypeInProgram> {
+pub(crate) struct ValueFromInputToProgram<
+    'a,
+    T: TypeSized,
+    TY: TypeInProgram<TypeNonGeneric = T::NonGenericSized>,
+> {
     value: &'a ValueFromInput<T>,
-    ty: TY,
+    ty: &'a TY,
     arg: DefinedArgument,
 }
 
@@ -110,11 +114,11 @@ impl<T: TypeSized> Value for ValueFromInput<T> {
 impl<T: TypeSized> ValueSized for ValueFromInput<T> {
     type TypeSized = T;
 
-    fn value_sized_to_program(
-        &self,
+    fn value_sized_to_program<'a, 'b>(
+        &'a self,
+        ty: &'a <Self::Type as Type>::TypeToProgram<'b>,
         mut ctx: ProgramContext<'_, '_>,
-    ) -> impl use<'_, T> + ValueInProgramSized {
-        let ty = self.ty.type_to_program(ctx.as_mut());
+    ) -> impl use<'a, 'b, T> + ValueInProgramSized {
         let arg = ctx.define_arg(ty.to_ty().into_token_stream2());
         ValueFromInputToProgram {
             value: self,
@@ -366,10 +370,11 @@ impl<T: DefineNeverType> Value for NeverValueFromInput<T> {
 
 impl<T: DefineNeverType> ValueSized for NeverValueFromInput<T> {
     type TypeSized = NeverType<T>;
-    fn value_sized_to_program(
-        &self,
+    fn value_sized_to_program<'a, 'b>(
+        &'a self,
+        _: &'a <Self::Type as Type>::TypeToProgram<'b>,
         mut ctx: ProgramContext<'_, '_>,
-    ) -> impl use<'_, T> + ValueInProgramSized {
+    ) -> impl use<'a, 'b, T> + ValueInProgramSized {
         let arg = ctx.define_arg(self.ty.ty().into_token_stream2());
         NeverValueFromInputToProgram {
             arg,

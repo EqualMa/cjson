@@ -205,14 +205,16 @@ impl<T: ValueInProgramSized> ValueInProgramSized for CJsonTupleValueToProgram<T>
 
 impl<V: ValueSized> ValueSized for CJsonTuple<V> {
     type TypeSized = Self::Type;
-    fn value_sized_to_program(
-        &self,
+    fn value_sized_to_program<'a, 'b>(
+        &'a self,
+        ty: &'a <Self::Type as Type>::TypeToProgram<'b>,
         mut ctx: ProgramContext<'_, '_>,
-    ) -> impl use<'_, V> + crate::values::ValueInProgramSized {
+    ) -> impl use<'a, 'b, V> + ValueInProgramSized {
         CJsonTupleValueToProgram(
             self.0
                 .iter()
-                .map(|v| v.value_sized_to_program(ctx.as_mut()))
+                .zip(ty.0.iter())
+                .map(|(v, ty)| v.value_sized_to_program(ty, ctx.as_mut()))
                 .collect(),
         )
     }
@@ -401,13 +403,14 @@ impl<T1: ValueSized, T2: ValueSized> Value for Tuple<(T1, T2)> {
 }
 impl<T1: ValueSized, T2: ValueSized> ValueSized for Tuple<(T1, T2)> {
     type TypeSized = Self::Type;
-    fn value_sized_to_program(
-        &self,
+    fn value_sized_to_program<'a, 'b>(
+        &'a self,
+        ty: &'a <Self::Type as Type>::TypeToProgram<'b>,
         mut ctx: ProgramContext<'_, '_>,
-    ) -> impl use<'_, T1, T2> + ValueInProgramSized {
+    ) -> impl use<'a, 'b, T1, T2> + ValueInProgramSized {
         let Self((a, b)) = self;
-        let a = a.value_sized_to_program(ctx.as_mut());
-        let b = b.value_sized_to_program(ctx.as_mut());
+        let a = a.value_sized_to_program(&ty.0.0, ctx.as_mut());
+        let b = b.value_sized_to_program(&ty.0.1, ctx.as_mut());
         TupleValueToProgram((a, b))
     }
 }

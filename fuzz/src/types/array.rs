@@ -8,6 +8,7 @@ use crate::{
         GeneratedGenericType, Type, TypeInProgram, TypeNonGeneric, TypeNonGenericIntoType,
         TypeNonGenericSized, TypeSized,
     },
+    utils::my_cow::MyCow,
     values::{
         Value, ValueInProgram, ValueInProgramSized, ValueNotFromInput, ValueNotFromInputSized,
         ValueSized, ValueTopLevelMaybeFromInput, impl_pointer_value_not_from_input_to_into_tokens,
@@ -132,12 +133,12 @@ impl<V: Value> Arbitrary<'_> for ValueOfArrayTopLevelNotFromInput<V> {
     }
 }
 
-pub(crate) struct ValueOfArrayToProgram<T, V> {
-    pub(crate) ty_item: T,
+pub(crate) struct ValueOfArrayToProgram<'a, T, V> {
+    pub(crate) ty_item: MyCow<'a, T>,
     pub(crate) values: Vec<V>,
 }
 
-impl<T: TypeInProgram, V: ValueInProgramSized> ValueInProgram for ValueOfArrayToProgram<T, V> {
+impl<T: TypeInProgram, V: ValueInProgramSized> ValueInProgram for ValueOfArrayToProgram<'_, T, V> {
     fn ty(&self) -> impl IntoTokens {
         let ty_item = self.ty_item.to_ty();
 
@@ -175,7 +176,9 @@ impl<T: TypeInProgram, V: ValueInProgramSized> ValueInProgram for ValueOfArrayTo
         Ok(())
     }
 }
-impl<T: TypeInProgram, V: ValueInProgramSized> ValueInProgramSized for ValueOfArrayToProgram<T, V> {
+impl<T: TypeInProgram, V: ValueInProgramSized> ValueInProgramSized
+    for ValueOfArrayToProgram<'_, T, V>
+{
     fn to_expr(&self) -> impl IntoTokens {
         if self.values.is_empty() {
             let ty = self.ty_item.to_ty();
@@ -262,17 +265,19 @@ impl<V: ValueSized> Value for ValueOfArrayTopLevelNotFromInput<V> {
 impl<V: ValueSized> ValueSized for ValueOfArrayTopLevelNotFromInput<V> {
     type TypeSized = Self::Type;
 
-    fn value_sized_to_program(
-        &self,
+    fn value_sized_to_program<'a, 'b>(
+        &'a self,
+        TypeOfArrayToProgram(ty_item, array_len): &'a <Self::Type as Type>::TypeToProgram<'b>,
         mut ctx: ProgramContext<'_, '_>,
-    ) -> impl use<'_, V> + ValueInProgramSized {
+    ) -> impl use<'a, 'b, V> + ValueInProgramSized {
+        assert_eq!(array_len.0, self.values.len());
         ValueOfArrayToProgram {
-            ty_item: self.ty_item.type_to_program(ctx.as_mut()),
             values: self
                 .values
                 .iter()
-                .map(|v| v.value_sized_to_program(ctx.as_mut()))
+                .map(|v| v.value_sized_to_program(&ty_item, ctx.as_mut()))
                 .collect(),
+            ty_item: MyCow::Borrowed(ty_item),
         }
     }
 }
@@ -289,7 +294,7 @@ impl<V: ValueNotFromInputSized> ValueNotFromInputSized for ValueOfArrayTopLevelN
     type TypeNonGenericSized = Self::TypeNonGeneric;
     fn value_not_from_input_sized_to_program(&self) -> impl ValueInProgramSized {
         ValueOfArrayToProgram {
-            ty_item: self.ty_item.type_non_generic_to_program(),
+            ty_item: MyCow::Owned(self.ty_item.type_non_generic_to_program()),
             values: self
                 .values
                 .iter()

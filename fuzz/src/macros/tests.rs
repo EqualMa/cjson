@@ -6,7 +6,7 @@ use crate::{
     traits::{self, IntoJson, Trait},
     types::{Type, TypeOfOption},
     value_from_input::ValueFromInput,
-    values::ValueSized,
+    values::{Value, ValueSized},
 };
 
 use super::MacroJsonRuntimeValue;
@@ -33,7 +33,13 @@ fn test() {
 
     let mut ctx = ProgramContextOwned::new(NameLowercase::test0());
 
-    let _json_in_program = json.value.value_sized_to_program(ctx.as_mut());
+    let ty = json.value.ty();
+
+    let ty_in_program = ty.type_to_program(ctx.as_mut());
+
+    let _json_in_program = json
+        .value
+        .value_sized_to_program(&ty_in_program, ctx.as_mut());
 
     let expected = quote!(
         <Ttest0I0: ::cjson::ser::IntoJson + ::serde_core::Serialize,>(

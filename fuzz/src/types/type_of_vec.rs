@@ -7,6 +7,7 @@ use crate::{
         Type, TypeInProgram, TypeNonGeneric, TypeNonGenericIntoType, TypeNonGenericSized,
         TypeSized, array::ValueOfArrayTopLevelNotFromInput,
     },
+    utils::my_cow::MyCow,
     values::{
         Value, ValueInProgram, ValueInProgramSized, ValueNotFromInput, ValueNotFromInputSized,
         ValueSized, ValueTopLevelMaybeFromInput, impl_pointer_value_not_from_input_to_into_tokens,
@@ -197,16 +198,17 @@ impl<V: ValueSized> Value for ValueOfVec<V> {
 
 impl<V: ValueSized> ValueSized for ValueOfVec<V> {
     type TypeSized = Self::Type;
-    fn value_sized_to_program(
-        &self,
+    fn value_sized_to_program<'a, 'b>(
+        &'a self,
+        TypeOfVecToProgram(ty_item): &'a <Self::Type as Type>::TypeToProgram<'b>,
         mut ctx: ProgramContext<'_, '_>,
-    ) -> impl use<'_, V> + ValueInProgramSized {
+    ) -> impl use<'a, 'b, V> + ValueInProgramSized {
         ValueOfVecToProgram {
-            ty_item: self.ty_item.type_to_program(ctx.as_mut()),
+            ty_item: MyCow::Borrowed(ty_item),
             values: self
                 .values
                 .iter()
-                .map(|v| v.value_sized_to_program(ctx.as_mut()))
+                .map(|v| v.value_sized_to_program(ty_item, ctx.as_mut()))
                 .collect(),
         }
     }

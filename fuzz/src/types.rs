@@ -399,9 +399,7 @@ macro_rules! define_union_of_raw_types {
 
             impl ValueSized for ValueOfRawTypesNotFromInput {
                 type TypeSized = Self::Type;
-                fn value_sized_to_program(&self, _: ProgramContext<'_, '_>) -> impl use<'_> + ValueInProgramSized {
-                    self.value_not_from_input_sized_to_program()
-                }
+                crate::values::impl_value_sized_to_program_not_from_input! {}
             }
 
             impl ValueNotFromInput for ValueOfRawTypesNotFromInput {
@@ -550,9 +548,7 @@ macro_rules! define_union_of_non_generic_types {
 
             impl ValueSized for ValueOfNonGenericTypesNotFromInput {
                 type TypeSized = Self::Type;
-                fn value_sized_to_program(&self, _: ProgramContext<'_, '_>) -> impl use<'_> + ValueInProgramSized {
-                    self.value_not_from_input_sized_to_program()
-                }
+                crate::values::impl_value_sized_to_program_not_from_input! {}
             }
 
             impl ValueNotFromInput for ValueOfNonGenericTypesNotFromInput {
@@ -825,12 +821,8 @@ impl_many!({
 
     impl ValueSized for SINGLETON_TYPES {
         type TypeSized = Self;
-        fn value_sized_to_program(
-            &self,
-            _: ProgramContext<'_, '_>,
-        ) -> impl use<'_> + ValueInProgramSized {
-            self.value_not_from_input_sized_to_program()
-        }
+
+        crate::values::impl_value_sized_to_program_not_from_input! {}
     }
 
     impl ValueNotFromInput for SINGLETON_TYPES {
@@ -1274,7 +1266,7 @@ impl_many!({
 
     const WRAP_INNER_TYPE: DynTokens = WRAP_TYPE::WRAP_INNER_TYPE;
 
-    pub(crate) struct WrapTypeToProgram<T>(T);
+    pub(crate) struct WrapTypeToProgram<T>(pub(crate) T);
 
     impl<T: TypeInProgram<TypeNonGeneric: TypeNonGenericSized>> TypeInProgram for WrapTypeToProgram<T> {
         type TypeNonGeneric = WRAP_TYPE<T::TypeNonGeneric>;

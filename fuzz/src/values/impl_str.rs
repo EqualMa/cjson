@@ -107,7 +107,11 @@ impl Value for ValueOfStr {
         <Self as mutatis::DefaultMutate>::DefaultMutate::default().mutate(mutations, self)
     }
 
-    fn value_to_program(&self, _: ProgramContext<'_, '_>) -> impl use<'_> + ValueInProgram {
+    fn value_to_program<'a, 'b>(
+        &'a self,
+        _: &'a <Self::Type as Type>::TypeToProgram<'b>,
+        _: ProgramContext<'_, '_>,
+    ) -> impl use<'a, 'b> + ValueInProgram {
         self.value_not_from_input_to_program()
     }
 }
@@ -218,12 +222,7 @@ impl Value for String {
 
 impl ValueSized for String {
     type TypeSized = TypeOfString;
-    fn value_sized_to_program(
-        &self,
-        _: ProgramContext<'_, '_>,
-    ) -> impl use<'_> + ValueInProgramSized {
-        self.value_not_from_input_sized_to_program()
-    }
+    crate::values::impl_value_sized_to_program_not_from_input! {}
 }
 
 impl ValueNotFromInput for String {

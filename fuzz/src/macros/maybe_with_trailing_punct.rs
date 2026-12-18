@@ -346,14 +346,33 @@ impl<T, TM: GenerateWithLimit<T>, const MAX_LEN: usize> GenerateWithLimit<VecWit
     }
 }
 
-pub(crate) struct MaybeWithTrailingToProgram<'a, T, TP: AnythingInProgram, P: ToTokens> {
-    pub segments: Vec<(&'a T, TP)>,
+pub(crate) struct MaybeWithTrailingToProgram<T, P: ToTokens> {
+    pub segments: Vec<T>,
     pub trailing_comma: bool,
     pub punct: P,
 }
 
-impl<T, TP: AnythingInProgram, P: ToTokens> MaybeWithTrailingToProgram<'_, T, TP, P> {
-    pub(crate) fn to_tokens(&self) -> impl IntoTokens {
+impl<T, TP: AnythingInProgram, P: ToTokens> MaybeWithTrailingToProgram<(T, TP), P> {
+    pub(crate) fn to_tokens_1(&self) -> impl IntoTokens {
+        self.to_tokens(|(_, tp)| tp.to_tokens().into_token_stream2())
+    }
+
+    pub(crate) fn generate_sample_inputs(
+        &self,
+        mut g: GeneratingSampleInputs<'_>,
+    ) -> mutatis::Result<()> {
+        self.segments
+            .iter()
+            .map(|(_, v)| v.generate_sample_inputs(g.as_mut()))
+            .collect()
+    }
+}
+
+impl<T, P: ToTokens> MaybeWithTrailingToProgram<T, P> {
+    pub(crate) fn to_tokens(
+        &self,
+        mut seg_to_tokens: impl FnMut(&T) -> TokenStream,
+    ) -> impl IntoTokens {
         let Self {
             segments,
             trailing_comma,
@@ -368,7 +387,8 @@ impl<T, TP: AnythingInProgram, P: ToTokens> MaybeWithTrailingToProgram<'_, T, TP
             } else {
                 not_first = true;
             }
-            ts.extend([seg.1.to_tokens().into_token_stream2()]);
+            let seg = seg_to_tokens(seg);
+            ts.extend([seg]);
         });
 
         if *trailing_comma {
@@ -377,43 +397,74 @@ impl<T, TP: AnythingInProgram, P: ToTokens> MaybeWithTrailingToProgram<'_, T, TP
 
         ts
     }
+}
 
-    pub(crate) fn generate_sample_inputs(
-        &self,
-        mut g: GeneratingSampleInputs<'_>,
-    ) -> mutatis::Result<()> {
-        self.segments
-            .iter()
-            .map(|(_, seg_in_program)| seg_in_program.generate_sample_inputs(g.as_mut()))
-            .collect()
+// should be erased to avoid `overflow evaluating the requirement`
+// impl use<'_, T, P> + AnythingInProgram,
+// Box<ValueOfErasedAnythingInProgram<dyn '_ + ErasedAnythingInProgram>>,
+
+pub(crate) struct MaybeWithTrailingType<T>(pub Vec<T>);
+pub(crate) struct MaybeWithTrailingTypeToProgram<T>(pub Vec<T>);
+
+impl<T> MaybeWithTrailingType<T> {
+    pub(crate) fn type_to_program<'a, SegTypeToProgram>(
+        &'a self,
+        mut ctx: crate::program::ProgramContext<'_, '_>,
+        mut seg_type_to_program: impl FnMut(
+            &'a T,
+            crate::program::ProgramContext<'_, '_>,
+        ) -> SegTypeToProgram,
+    ) -> MaybeWithTrailingTypeToProgram<SegTypeToProgram> {
+        MaybeWithTrailingTypeToProgram(
+            self.0
+                .iter()
+                .map(|seg| seg_type_to_program(seg, ctx.as_mut()))
+                .collect(),
+        )
     }
 }
 
-impl<T: ToProgram, P: Punct> MaybeWithTrailing<T, P> {
-    pub(crate) fn to_program(
+impl<T, P: Punct> MaybeWithTrailing<T, P> {
+    pub(crate) fn get_type<Out>(
         &self,
+        seg_get_type: impl FnMut(&T) -> Out,
+    ) -> MaybeWithTrailingType<Out> {
+        MaybeWithTrailingType(self.segments.iter().map(seg_get_type).collect())
+    }
+
+    pub(crate) fn to_program_with_type<'a, TIP, Out>(
+        &'a self,
+        ty: &'a MaybeWithTrailingTypeToProgram<TIP>,
+        ctx: crate::program::ProgramContext<'_, '_>,
+        mut f: impl FnMut(&'a T, &'a TIP, crate::program::ProgramContext<'_, '_>) -> Out,
+    ) -> MaybeWithTrailingToProgram<(&'a T, Out), TokenStream> {
+        let mut ty = ty.0.iter();
+        let res = self.to_program(ctx, |v, ctx| {
+            let ty = ty.next().unwrap();
+            let out = f(v, ty, ctx);
+            (v, out)
+        });
+
+        assert!(ty.next().is_none());
+
+        res
+    }
+
+    pub(crate) fn to_program<'a, Out>(
+        &'a self,
         mut ctx: crate::program::ProgramContext<'_, '_>,
-    ) -> MaybeWithTrailingToProgram<
-        '_,
-        T,
-        // should be erased to avoid `overflow evaluating the requirement`
-        // impl use<'_, T, P> + AnythingInProgram,
-        Box<ValueOfErasedAnythingInProgram<dyn '_ + ErasedAnythingInProgram>>,
-        impl use<'_, T, P> + ToTokens,
-    > {
+        mut f: impl FnMut(&'a T, crate::program::ProgramContext<'_, '_>) -> Out,
+    ) -> MaybeWithTrailingToProgram<Out, TokenStream> {
         let Self {
             segments,
             trailing_comma,
             punct,
         } = self;
 
-        let punct = punct.to_punct();
+        let punct = punct.to_punct().into_token_stream2();
 
         MaybeWithTrailingToProgram {
-            segments: segments
-                .iter()
-                .map(|v| (v, T::to_program(v, ctx.as_mut()).box_erased()))
-                .collect(),
+            segments: segments.iter().map(|v| f(v, ctx.as_mut())).collect(),
             trailing_comma: *trailing_comma,
             punct,
         }

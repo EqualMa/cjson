@@ -1,11 +1,11 @@
 use arbitrary::Arbitrary;
-use mutatis::DefaultMutate;
 use typed_quote::{IntoTokens, ToTokens, quote};
 
 use crate::{
-    program::ProgramContext,
+    program::{DefinedArgument, ProgramContext},
     simple_enum::impl_mutate_for_simple_enum,
-    types::{Type, TypeInProgram},
+    types::{Type, TypeInProgram, TypeNonGeneric},
+    utils::my_cow::MyCow,
     value_from_input::ValueFromInput,
     values::{Value, ValueInProgram, ValueInProgramSized, ValueSized},
 };
@@ -34,25 +34,31 @@ impl_mutate_for_simple_enum!({
     type_generics![V];
 });
 
-pub(crate) enum ValueToProgram<T: ToTokens, VI, VN> {
-    FromInput { ty: T, value: VI },
+pub(crate) enum ValueToProgram<T: ToTokens, TIP: TypeInProgram, VN> {
+    FromInput {
+        /// The type of the value, not the input
+        ty: T,
+        ty_to_program: TIP,
+        arg: DefinedArgument,
+    },
     NotFromInput(VN),
 }
 
-impl<T: ToTokens, VI: ValueInProgramSized, VN: ValueInProgram> ValueInProgram
-    for ValueToProgram<T, VI, VN>
+impl<T: ToTokens, TIP: TypeInProgram, VN: ValueInProgram> ValueInProgram
+    for ValueToProgram<T, TIP, VN>
 {
     fn ty(&self) -> impl IntoTokens {
         match self {
-            ValueToProgram::FromInput { ty, value: _ } => ty.to_token_stream2(),
+            ValueToProgram::FromInput { ty, .. } => ty.to_token_stream2(),
             ValueToProgram::NotFromInput(value) => value.ty().into_token_stream2(),
         }
     }
 
     fn to_expr_of_ref(&self) -> impl IntoTokens {
         match self {
-            ValueToProgram::FromInput { ty, value } => {
-                let val = value.to_expr_of_ref();
+            ValueToProgram::FromInput { ty, arg, .. } => {
+                let arg = arg.name();
+                let val = quote!(&#arg);
                 quote!( ::std::borrow::Borrow::<#ty>::borrow(#val) ).into_token_stream2()
             }
             ValueToProgram::NotFromInput(v) => v.to_expr_of_ref().into_token_stream2(),
@@ -61,8 +67,8 @@ impl<T: ToTokens, VI: ValueInProgramSized, VN: ValueInProgram> ValueInProgram
 
     fn to_expr_of_box(&self) -> impl IntoTokens {
         match self {
-            ValueToProgram::FromInput { ty, value } => {
-                let val = value.to_expr();
+            ValueToProgram::FromInput { ty, arg, .. } => {
+                let val = arg.name();
                 quote!( ::std::convert::Into::<Box<#ty>>::into(#val) ).into_token_stream2()
             }
             ValueToProgram::NotFromInput(v) => v.to_expr_of_box().into_token_stream2(),
@@ -71,8 +77,8 @@ impl<T: ToTokens, VI: ValueInProgramSized, VN: ValueInProgram> ValueInProgram
 
     fn to_expr_of_rc(&self) -> impl IntoTokens {
         match self {
-            ValueToProgram::FromInput { ty, value } => {
-                let val = value.to_expr();
+            ValueToProgram::FromInput { ty, arg, .. } => {
+                let val = arg.name();
                 quote!( ::std::convert::Into::<::std::rc::Rc<#ty>>::into(#val) )
                     .into_token_stream2()
             }
@@ -82,8 +88,8 @@ impl<T: ToTokens, VI: ValueInProgramSized, VN: ValueInProgram> ValueInProgram
 
     fn to_expr_of_arc(&self) -> impl IntoTokens {
         match self {
-            ValueToProgram::FromInput { ty, value } => {
-                let val = value.to_expr();
+            ValueToProgram::FromInput { ty, arg, .. } => {
+                let val = arg.name();
                 quote!( ::std::convert::Into::<::std::sync::Arc<#ty>>::into(#val) )
                     .into_token_stream2()
             }
@@ -93,15 +99,19 @@ impl<T: ToTokens, VI: ValueInProgramSized, VN: ValueInProgram> ValueInProgram
 
     fn to_serde_expr(&self) -> impl IntoTokens {
         match self {
-            ValueToProgram::FromInput { ty, value } => value.to_serde_expr().into_token_stream2(),
+            ValueToProgram::FromInput { ty, arg, .. } => {
+                let arg = arg.name();
+                quote!( &#arg ).into_token_stream2()
+            }
             ValueToProgram::NotFromInput(value) => value.to_serde_expr().into_token_stream2(),
         }
     }
 
     fn to_serde_json_value_expr(&self) -> impl IntoTokens {
         match self {
-            ValueToProgram::FromInput { ty, value } => {
-                value.to_serde_json_value_expr().into_token_stream2()
+            ValueToProgram::FromInput { arg, .. } => {
+                let arg = arg.name();
+                quote!( ::serde_json::to_value(&#arg).unwrap() ).into_token_stream2()
             }
             ValueToProgram::NotFromInput(value) => {
                 value.to_serde_json_value_expr().into_token_stream2()
@@ -111,52 +121,34 @@ impl<T: ToTokens, VI: ValueInProgramSized, VN: ValueInProgram> ValueInProgram
 
     fn generate_sample_inputs(
         &self,
-        g: crate::program::GeneratingSampleInputs<'_>,
+        mut g: crate::program::GeneratingSampleInputs<'_>,
     ) -> mutatis::Result<()> {
         match self {
-            ValueToProgram::FromInput { ty: _, value } => {
-                () = value.generate_sample_inputs(g)?;
-                Ok(())
+            ValueToProgram::FromInput {
+                ty: _,
+                arg,
+                ty_to_program,
+            } => {
+                let ty = ty_to_program.generate_sample_inputs(g.as_mut())?;
+
+                let ty_input: <TIP::TypeNonGeneric as TypeNonGeneric>::TopLevelInputTypeNonGeneric =
+                    <TIP::TypeNonGeneric as Type>::type_into_top_level_input(ty.as_ref());
+
+                g.generate_sample_argument(arg.index(), &ty_input)
             }
             ValueToProgram::NotFromInput(value) => value.generate_sample_inputs(g),
         }
     }
 }
 
-impl<T: ToTokens, VI: ValueInProgramSized, VN: ValueInProgramSized> ValueInProgramSized
-    for ValueToProgram<T, VI, VN>
+impl<T: ToTokens, TIP: TypeInProgram, VN: ValueInProgramSized> ValueInProgramSized
+    for ValueToProgram<T, TIP, VN>
 {
     fn to_expr(&self) -> impl IntoTokens {
         match self {
             // TODO: we assume VI is VN
-            ValueToProgram::FromInput { ty: _, value } => value.to_expr().into_token_stream2(),
+            ValueToProgram::FromInput { arg, .. } => arg.name().into_token_stream2(),
             ValueToProgram::NotFromInput(value) => value.to_expr().into_token_stream2(),
-        }
-    }
-}
-
-impl<V: Value> ValueTopLevelMaybeFromInput<V> {
-    fn impl_value_to_program<'a, VN, F: FnOnce(&'a V, ProgramContext<'_, '_>) -> VN>(
-        &'a self,
-        ctx: ProgramContext<'_, '_>,
-        f: F,
-    ) -> ValueToProgram<
-        //
-        proc_macro2::TokenStream,
-        impl use<'a, V, VN, F> + ValueInProgramSized,
-        VN,
-    > {
-        match self {
-            ValueTopLevelMaybeFromInput::TopLevelFromInput(v) => {
-                let value = v.value_sized_to_program(ctx);
-                ValueToProgram::FromInput {
-                    ty: value.ty().into_token_stream2(),
-                    value,
-                }
-            }
-            ValueTopLevelMaybeFromInput::TopLevelNotFromInput(v) => {
-                ValueToProgram::NotFromInput(f(v, ctx))
-            }
         }
     }
 }
@@ -209,17 +201,55 @@ impl<V: Value> Value for ValueTopLevelMaybeFromInput<V> {
         }
     }
 
-    fn value_to_program(&self, ctx: ProgramContext<'_, '_>) -> impl use<'_, V> + ValueInProgram {
-        self.impl_value_to_program(ctx, V::value_to_program)
+    fn value_to_program<'a, 'b>(
+        &'a self,
+        ty: &'a <Self::Type as Type>::TypeToProgram<'b>,
+        mut ctx: ProgramContext<'_, '_>,
+    ) -> impl use<'a, 'b, V> + ValueInProgram {
+        match self {
+            ValueTopLevelMaybeFromInput::TopLevelFromInput(v) => {
+                let ty_to_program = MyCow::Borrowed(ty);
+                let ty = ty.to_ty().into_token_stream2();
+                let ref_ty = &ty;
+                let ty_input = quote!( <#ref_ty as ::cjson_fuzz_tests::TypeFromInput>::InputType );
+
+                let arg = ctx.define_arg(ty_input.into_token_stream2());
+
+                ValueToProgram::FromInput {
+                    ty,
+                    arg,
+                    ty_to_program,
+                }
+            }
+            ValueTopLevelMaybeFromInput::TopLevelNotFromInput(v) => {
+                ValueToProgram::NotFromInput(V::value_to_program(v, ty, ctx))
+            }
+        }
     }
 }
 
 impl<V: ValueSized> ValueSized for ValueTopLevelMaybeFromInput<V> {
     type TypeSized = V::TypeSized;
-    fn value_sized_to_program(
-        &self,
-        ctx: ProgramContext<'_, '_>,
-    ) -> impl use<'_, V> + ValueInProgramSized {
-        self.impl_value_to_program(ctx, V::value_sized_to_program)
+    fn value_sized_to_program<'a, 'b>(
+        &'a self,
+        ty: &'a <Self::Type as Type>::TypeToProgram<'b>,
+        mut ctx: ProgramContext<'_, '_>,
+    ) -> impl use<'a, 'b, V> + ValueInProgramSized {
+        match self {
+            ValueTopLevelMaybeFromInput::TopLevelFromInput(v) => {
+                let ty_to_program = MyCow::Borrowed(ty);
+                // TODO: we assume V::TypeSized is its input type
+                let ty = ty.to_ty().into_token_stream2();
+                let arg = ctx.define_arg(ty.clone());
+                ValueToProgram::FromInput {
+                    ty,
+                    arg,
+                    ty_to_program,
+                }
+            }
+            ValueTopLevelMaybeFromInput::TopLevelNotFromInput(v) => {
+                ValueToProgram::NotFromInput(V::value_sized_to_program(v, ty, ctx))
+            }
+        }
     }
 }

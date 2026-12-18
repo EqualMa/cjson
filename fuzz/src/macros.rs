@@ -7,11 +7,14 @@ use crate::{
     default_mutator::{
         DefaultMutateWithNoLimit, GenerateWithNoLimit, MutateWithNoLimit, ValueWithConstLimit,
     },
-    macros::maybe_with_trailing_punct::MaybeWithTrailingToProgram,
+    macros::maybe_with_trailing_punct::{
+        MaybeWithTrailingToProgram, MaybeWithTrailingType, MaybeWithTrailingTypeToProgram,
+    },
     program::{GeneratingSampleInputs, ProgramContext},
     simple_enum::{define_simple_enum, impl_mutate_for_simple_enum},
     traits::{self, Trait},
     types::Type,
+    utils::impl_many,
     values::{JsonNumber, Value, ValueInProgram, ValueInProgramSized, ValueSized as _},
 };
 
@@ -138,7 +141,22 @@ impl<TS: ToTokens, TSerde: ?Sized + ToTokens> AnythingInProgram for InProgram<TS
 }
 
 pub(crate) trait ToProgram {
-    fn to_program(&self, ctx: ProgramContext<'_, '_>) -> impl use<'_, Self> + AnythingInProgram;
+    type Type;
+    fn get_type(&self) -> Self::Type;
+
+    type TypeToProgram<'a>
+    where
+        Self::Type: 'a;
+    fn type_to_program<'a>(
+        ty: &'a Self::Type,
+        ctx: ProgramContext<'_, '_>,
+    ) -> Self::TypeToProgram<'a>;
+
+    fn to_program<'a, 'b>(
+        &'a self,
+        ty: &'a Self::TypeToProgram<'b>,
+        ctx: ProgramContext<'_, '_>,
+    ) -> impl use<'a, 'b, Self> + AnythingInProgram;
 }
 
 const LIMIT: usize = 2usize.pow(9);
@@ -149,10 +167,203 @@ pub struct JsonWriteSource {
     json: ValueWithConstLimit<MacroJson, LIMIT>,
 }
 
-impl ToProgram for JsonWriteSource {
-    fn to_program(&self, ctx: ProgramContext<'_, '_>) -> impl use<'_> + AnythingInProgram {
-        self.json.to_program(ctx)
+pub(crate) trait ToProgramSimple {
+    fn to_program_simple(&self) -> impl AnythingInProgram;
+}
+
+impl<T: ToProgramSimple> ToProgram for T {
+    type Type = ();
+
+    fn get_type(&self) -> Self::Type {}
+
+    type TypeToProgram<'a> = ();
+
+    fn type_to_program<'a>(
+        (): &'a Self::Type,
+        _: ProgramContext<'_, '_>,
+    ) -> Self::TypeToProgram<'a> {
     }
+
+    fn to_program<'a, 'b>(
+        &'a self,
+        (): &'a Self::TypeToProgram<'b>,
+        _: ProgramContext<'_, '_>,
+    ) -> impl use<'a, 'b, T> + AnythingInProgram {
+        self.to_program_simple()
+    }
+}
+
+macro_rules! to_program_transparent {
+    ($field:tt as $FieldTy:ty) => {
+        type Type = <$FieldTy as ToProgram>::Type;
+
+        fn get_type(&self) -> Self::Type {
+            self.$field.get_type()
+        }
+
+        type TypeToProgram<'a>
+            = <$FieldTy as ToProgram>::TypeToProgram<'a>
+        where
+            Self: 'a;
+
+        fn type_to_program<'a>(
+            ty: &'a Self::Type,
+            ctx: ProgramContext<'_, '_>,
+        ) -> Self::TypeToProgram<'a> {
+            <$FieldTy as ToProgram>::type_to_program(ty, ctx)
+        }
+
+        fn to_program<'a, 'b>(
+            &'a self,
+            ty: &'a Self::TypeToProgram<'b>,
+            ctx: ProgramContext<'_, '_>,
+        ) -> impl use<'a, 'b> + AnythingInProgram {
+            self.$field.to_program(ty, ctx)
+        }
+    };
+}
+
+macro_rules! expand_if_else {
+    [[]             {$($if:tt)*} {$($else:tt)*}] => [$($else)*];
+    [[$($pred:tt)+] {$($if:tt)*} {$($else:tt)*}] => [$($if)*];
+}
+
+macro_rules! impl_ToProgram_for_simple_enum {
+    (
+        enum $EnumName:ident {
+            $($Variant:ident ($VariantTy:ty $(,)?)),+ $(,)?
+        }
+        $vis_type:vis enum $Type:ident {}
+        $vis_ttp:vis enum $TypeToProgram:ident {}
+        $(enum $ToProgram:ident {})?
+    ) => {
+        $vis_type enum $Type {$(
+            $Variant(<$VariantTy as ToProgram>::Type),
+        )+}
+        $vis_ttp enum $TypeToProgram<'a> {$(
+            $Variant(<$VariantTy as ToProgram>::TypeToProgram<'a>),
+        )+}
+
+        impl ToProgram for $EnumName {
+            type Type = $Type;
+            type TypeToProgram<'a>
+                = $TypeToProgram<'a>
+            where
+                Self::Type: 'a;
+
+            fn get_type(&self) -> Self::Type {
+                match self {$(
+                    Self::$Variant(this) => $Type::$Variant(this.get_type()),
+                )+}
+            }
+
+            fn type_to_program<'a>(
+                ty: &'a Self::Type,
+                ctx: ProgramContext<'_, '_>,
+            ) -> Self::TypeToProgram<'a> {
+                match ty {$(
+                    $Type::$Variant(ty) => $TypeToProgram::$Variant(<$VariantTy as ToProgram>::type_to_program(ty, ctx)),
+                )+}
+            }
+
+            fn to_program<'a, 'b>(
+                &'a self,
+                ty: &'a Self::TypeToProgram<'b>,
+                ctx: ProgramContext<'_, '_>,
+            ) -> impl use<'a, 'b> + AnythingInProgram {
+                expand_if_else!{[$($ToProgram)?]{
+                    macro_rules! variant_into {
+                        ($_Variant:ident $v:expr) => {
+                            $($ToProgram)?::$_Variant($v)
+                        }
+                    }
+                }{
+                    macro_rules! variant_into {
+                        ($_Variant:ident $v:expr) => {
+                            $v.box_erased()
+                        }
+                    }
+                }};
+                match self {$(
+                    Self::$Variant(this) => {
+                        let $TypeToProgram::$Variant(ty) = ty else {
+                            unreachable!()
+                        };
+                        let v = this.to_program(ty, ctx);
+                        variant_into!($Variant v)
+                    },
+                )+}
+            }
+        }
+    };
+}
+
+macro_rules! impl_ToProgram_for_struct {
+    ({
+        $vis:vis struct $StructName:ident {
+            $( $field:ident : $FieldTy:ty ),+ $(,)?
+        }
+        struct $ToProgram:ident {}
+    }) => {
+        impl ToProgram for $StructName {
+            type Type = ($(<$FieldTy as ToProgram>::Type,)+);
+
+            fn get_type(&self) -> Self::Type {
+                ($(self.$field.get_type(),)+)
+            }
+
+            type TypeToProgram<'a>
+                = ($(<$FieldTy as ToProgram>::TypeToProgram<'a>,)+)
+            where
+                Self::Type: 'a;
+
+            fn type_to_program<'a>(
+                ty: &'a Self::Type,
+                mut ctx: ProgramContext<'_, '_>,
+            ) -> Self::TypeToProgram<'a> {
+                let ($($field,)+) = ty;
+                ($(<$FieldTy as ToProgram>::type_to_program($field, ctx.as_mut()),)+)
+            }
+
+            fn to_program<'a, 'b>(
+                &'a self,
+                ty: &'a Self::TypeToProgram<'b>,
+                mut ctx: ProgramContext<'_, '_>,
+            ) -> impl use<'a, 'b> + AnythingInProgram {
+                let ($($field,)+) = ty;
+
+                $ToProgram {$(
+                    $field: self.$field.to_program($field, ctx.as_mut()),
+                )+}
+            }
+        }
+    };
+}
+
+macro_rules! define_simple_enum_and_to_program {
+    (
+        $(#$attr:tt)*
+        $vis:vis enum $EnumName:ident $enum_body:tt
+        $vis_type:vis enum $Type:ident {}
+        $vis_ttp:vis enum $TypeToProgram:ident {}
+        $(enum $ToProgram:ident {})?
+    ) => {
+        define_simple_enum! {
+            $(#$attr)*
+            $vis enum $EnumName $enum_body
+        }
+
+        impl_ToProgram_for_simple_enum! {
+            enum $EnumName $enum_body
+            $vis_type enum $Type {}
+            $vis_ttp enum $TypeToProgram {}
+            $(enum $ToProgram {})?
+        }
+    };
+}
+
+impl ToProgram for JsonWriteSource {
+    to_program_transparent!(json as MacroJson);
 }
 
 #[derive(Debug, Arbitrary, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
@@ -170,22 +381,16 @@ impl_mutate_for_simple_enum!({
     pub(crate) struct MacroJsonObject { 0: MaybeWithTrailingSemicolon<MacroJsonObjectSegment> }
 });
 
+enum MacroJsonTypeToProgram<'a> {
+    Literal,
+    WellKnownIdent,
+    Array(<MacroJsonArray as ToProgram>::TypeToProgram<'a>),
+    Object(<MacroJsonObject as ToProgram>::TypeToProgram<'a>),
+    RuntimeValue(<MacroJsonRuntimeValue as ToProgram>::TypeToProgram<'a>),
+}
+
 impl ToProgram for MacroJson {
-    fn to_program(&self, ctx: ProgramContext) -> impl use<'_> + AnythingInProgram {
-        match &self.0 {
-            MacroJsonInner::Literal(literal) => {
-                VerbatimInProgram(literal.to_token_stream2()).box_erased()
-            }
-            MacroJsonInner::WellKnownIdent(well_known_ident) => {
-                well_known_ident.to_program().box_erased()
-            }
-            MacroJsonInner::Array(arr) => arr.to_program(ctx).box_erased(),
-            MacroJsonInner::Object(obj) => obj.to_program(ctx).box_erased(),
-            MacroJsonInner::RuntimeValue(runtime_value) => {
-                runtime_value.to_program(ctx).box_erased()
-            }
-        }
-    }
+    to_program_transparent!(0 as MacroJsonInner);
 }
 
 macro_rules! before_mutate {
@@ -231,10 +436,14 @@ macro_rules! before_generate {
     };
 }
 
-macro_rules! define_simple_enum_acquire_limit {
+macro_rules! define_simple_enum_acquire_limit_and_to_program {
     (
         $(#$attr:tt)*
         $vis:vis enum $EnumName:ident $enum_body:tt
+
+        $vis_type:vis enum $Type:ident {}
+        $vis_ttp:vis enum $TypeToProgram:ident {}
+        $(enum $ToProgram:ident {})?
     ) => {
         $(#$attr)*
         $vis enum $EnumName $enum_body
@@ -245,10 +454,17 @@ macro_rules! define_simple_enum_acquire_limit {
             before_mutate![before_mutate!];
             before_generate![before_generate!];
         }}
+
+        impl_ToProgram_for_simple_enum! {
+            enum $EnumName $enum_body
+            $vis_type enum $Type {}
+            $vis_ttp enum $TypeToProgram {}
+            $(enum $ToProgram {})?
+        }
     };
 }
 
-define_simple_enum_acquire_limit! {
+define_simple_enum_acquire_limit_and_to_program! {
 #[derive(Debug, Arbitrary, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
 pub(crate) enum MacroJsonInner {
     Literal(Literal),
@@ -259,6 +475,9 @@ pub(crate) enum MacroJsonInner {
     // ConstBlock // TODO:
     // well known macro
 }
+
+pub(crate) enum MacroJsonInnerType {}
+pub(crate) enum MacroJsonInnerTypeToProgram {}
 }
 
 #[derive(Mutate)]
@@ -285,12 +504,12 @@ impl From<MacroJsonInnerLimitedGenerated> for MacroJsonInner {
 pub(crate) struct MacroJsonArray(MaybeWithTrailingComma<MacroJsonArraySegment>);
 
 pub(crate) struct MacroJsonArrayToProgram<'a, TP: AnythingInProgram, P: ToTokens>(
-    MaybeWithTrailingToProgram<'a, MacroJsonArraySegment, TP, P>,
+    MaybeWithTrailingToProgram<(&'a MacroJsonArraySegment, TP), P>,
 );
 
 impl<TP: AnythingInProgram, P: ToTokens> AnythingInProgram for MacroJsonArrayToProgram<'_, TP, P> {
     fn to_tokens(&self) -> impl IntoTokens {
-        let ts = self.0.to_tokens();
+        let ts = self.0.to_tokens_1();
         quote!( [#ts] )
     }
 
@@ -336,18 +555,60 @@ impl<TP: AnythingInProgram, P: ToTokens> AnythingInProgram for MacroJsonArrayToP
     }
 }
 
-impl ToProgram for MacroJsonArray {
-    fn to_program(&self, ctx: ProgramContext<'_, '_>) -> impl use<'_> + AnythingInProgram {
-        MacroJsonArrayToProgram(self.0.to_program(ctx))
+impl_many!({
+    {
+        {
+            use MacroJsonArray as SEGMENTS;
+            use MacroJsonArraySegment as SEG;
+            use MacroJsonArraySegmentType as SEG_TYPE;
+            use MacroJsonArraySegmentTypeToProgram as SEG_TYPE_TO_PROGRAM;
+            use MacroJsonArrayToProgram as TO_PROGRAM;
+        }
+        {
+            use MacroJsonObject as SEGMENTS;
+            use MacroJsonObjectSegment as SEG;
+            use MacroJsonObjectSegmentType as SEG_TYPE;
+            use MacroJsonObjectSegmentTypeToProgram as SEG_TYPE_TO_PROGRAM;
+            use MacroJsonObjectToProgram as TO_PROGRAM;
+        }
     }
-}
 
-define_simple_enum! {
+    impl ToProgram for SEGMENTS {
+        type Type = MaybeWithTrailingType<SEG_TYPE>;
+        fn get_type(&self) -> Self::Type {
+            self.0.get_type(SEG::get_type)
+        }
+
+        type TypeToProgram<'a>
+            = MaybeWithTrailingTypeToProgram<SEG_TYPE_TO_PROGRAM<'a>>
+        where
+            Self::Type: 'a;
+        fn type_to_program<'a>(
+            ty: &'a Self::Type,
+            ctx: ProgramContext<'_, '_>,
+        ) -> Self::TypeToProgram<'a> {
+            ty.type_to_program(ctx, SEG::type_to_program)
+        }
+        fn to_program<'a, 'b>(
+            &'a self,
+            ty: &'a Self::TypeToProgram<'b>,
+            ctx: ProgramContext<'_, '_>,
+        ) -> impl use<'a, 'b> + AnythingInProgram {
+            TO_PROGRAM(self.0.to_program_with_type(ty, ctx, SEG::to_program)).box_erased()
+        }
+    }
+});
+
+define_simple_enum_and_to_program! {
 #[derive(Debug, Arbitrary, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
 enum MacroJsonArraySegment {
     Expand(MacroJsonArray),
     Item(MacroJson),
 }
+
+pub(crate) enum MacroJsonArraySegmentType {}
+pub(crate) enum MacroJsonArraySegmentTypeToProgram {}
+enum MacroJsonArraySegmentToProgram {}
 }
 
 enum MacroJsonArraySegmentToProgram<E, I> {
@@ -390,27 +651,18 @@ impl<E: AnythingInProgram, I: AnythingInProgram> AnythingInProgram
     }
 }
 
-impl ToProgram for MacroJsonArraySegment {
-    fn to_program(&self, ctx: ProgramContext<'_, '_>) -> impl use<'_> + AnythingInProgram {
-        match self {
-            Self::Expand(this) => MacroJsonArraySegmentToProgram::Expand(this.to_program(ctx)),
-            Self::Item(this) => MacroJsonArraySegmentToProgram::Item(this.to_program(ctx)),
-        }
-    }
-}
-
 #[derive(Debug, Default, Arbitrary, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
 pub(crate) struct MacroJsonObject(MaybeWithTrailingSemicolon<MacroJsonObjectSegment>);
 
 pub(crate) struct MacroJsonObjectToProgram<'a, TP: AnythingInProgram, P: ToTokens>(
-    MaybeWithTrailingToProgram<'a, MacroJsonObjectSegment, TP, P>,
+    MaybeWithTrailingToProgram<(&'a MacroJsonObjectSegment, TP), P>,
 );
 
 impl<'a, TP: AnythingInProgram, P: ToTokens> AnythingInProgram
     for MacroJsonObjectToProgram<'a, TP, P>
 {
     fn to_tokens(&self) -> impl IntoTokens {
-        let ts = self.0.to_tokens();
+        let ts = self.0.to_tokens_1();
         quote!( {#ts} )
     }
 
@@ -462,42 +714,27 @@ impl<'a, TP: AnythingInProgram, P: ToTokens> AnythingInProgram
     }
 }
 
-impl ToProgram for MacroJsonObject {
-    fn to_program(&self, ctx: ProgramContext<'_, '_>) -> impl use<'_> + AnythingInProgram {
-        MacroJsonObjectToProgram(self.0.to_program(ctx))
-    }
-}
-
-define_simple_enum! {
+define_simple_enum_and_to_program! {
 #[derive(Debug, Arbitrary, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
 enum MacroJsonObjectSegment {
     Expand(MacroJsonObject),
     // ExpandRuntime(), // TODO:
     Kv(MacroJsonObjectKv),
 }
+
+pub(crate) enum MacroJsonObjectSegmentType {}
+pub(crate) enum MacroJsonObjectSegmentTypeToProgram {}
+enum MacroJsonObjectSegmentToProgram {}
 }
 
-impl ToProgram for MacroJsonObjectSegment {
-    fn to_program(&self, ctx: ProgramContext<'_, '_>) -> impl use<'_> + AnythingInProgram {
-        match self {
-            Self::Expand(this) => MacroJsonObjectSegmentToProgram::Expand(this.to_program(ctx)),
-            Self::Kv(this) => MacroJsonObjectSegmentToProgram::Kv(this.to_program(ctx)),
-        }
-    }
-}
-
-enum MacroJsonObjectSegmentToProgram<
-    E: AnythingInProgram,
-    K: AnythingInProgram,
-    V: AnythingInProgram,
-> {
+enum MacroJsonObjectSegmentToProgram<E: AnythingInProgram, KV: AnythingInProgram> {
     Expand(E),
     // ExpandRuntime(), // TODO:
-    Kv(MacroJsonObjectKvToProgram<K, V>),
+    Kv(KV),
 }
 
-impl<E: AnythingInProgram, K: AnythingInProgram, V: AnythingInProgram> AnythingInProgram
-    for MacroJsonObjectSegmentToProgram<E, K, V>
+impl<E: AnythingInProgram, KV: AnythingInProgram> AnythingInProgram
+    for MacroJsonObjectSegmentToProgram<E, KV>
 {
     fn to_tokens(&self) -> impl IntoTokens {
         match self {
@@ -512,11 +749,7 @@ impl<E: AnythingInProgram, K: AnythingInProgram, V: AnythingInProgram> AnythingI
     fn to_serde(&self) -> impl IntoTokens {
         match self {
             MacroJsonObjectSegmentToProgram::Expand(this) => this.to_serde().into_token_stream2(),
-            MacroJsonObjectSegmentToProgram::Kv(MacroJsonObjectKvToProgram { key, value }) => {
-                let key = key.to_serde();
-                let value = value.to_serde_json_value();
-                quote!( (#key, #value) ).into_token_stream2()
-            }
+            MacroJsonObjectSegmentToProgram::Kv(this) => this.to_serde().into_token_stream2(),
         }
     }
 
@@ -525,10 +758,8 @@ impl<E: AnythingInProgram, K: AnythingInProgram, V: AnythingInProgram> AnythingI
             MacroJsonObjectSegmentToProgram::Expand(this) => {
                 this.to_serde_json_value().into_token_stream2()
             }
-            MacroJsonObjectSegmentToProgram::Kv(MacroJsonObjectKvToProgram { key, value }) => {
-                let key = key.to_serde_json_value();
-                let value = value.to_serde_json_value();
-                quote!(::serde_json::Value::Array(vec![#key, #value])).into_token_stream2()
+            MacroJsonObjectSegmentToProgram::Kv(this) => {
+                this.to_serde_json_value().into_token_stream2()
             }
         }
     }
@@ -554,17 +785,42 @@ impl_mutate_for_simple_enum!({
     }
 });
 
+impl_ToProgram_for_struct!({
+    struct MacroJsonObjectKv {
+        key: MacroJsonObjectKey,
+        value: MacroJson,
+    }
+
+    struct MacroJsonObjectKvToProgram {}
+});
+
 struct MacroJsonObjectKvToProgram<K, V> {
     key: K,
     value: V,
 }
 
-impl<K: AnythingInProgram, V: AnythingInProgram> MacroJsonObjectKvToProgram<K, V> {
+impl<K: AnythingInProgram, V: AnythingInProgram> AnythingInProgram
+    for MacroJsonObjectKvToProgram<K, V>
+{
     fn to_tokens(&self) -> impl IntoTokens {
         let Self { key, value } = self;
         let key = key.to_tokens();
         let value = value.to_tokens();
         quote!(#key = #value)
+    }
+
+    fn to_serde(&self) -> impl IntoTokens {
+        let Self { key, value } = self;
+        let key = key.to_serde();
+        let value = value.to_serde_json_value();
+        quote!( (#key, #value) )
+    }
+
+    fn to_serde_json_value(&self) -> impl IntoTokens {
+        let Self { key, value } = self;
+        let key = key.to_serde_json_value();
+        let value = value.to_serde_json_value();
+        quote!(::serde_json::Value::Array(vec![#key, #value]))
     }
 
     fn generate_sample_inputs(&self, mut g: GeneratingSampleInputs<'_>) -> mutatis::Result<()> {
@@ -575,35 +831,41 @@ impl<K: AnythingInProgram, V: AnythingInProgram> MacroJsonObjectKvToProgram<K, V
     }
 }
 
-impl MacroJsonObjectKv {
-    fn to_program(
-        &self,
-        mut ctx: ProgramContext<'_, '_>,
-    ) -> MacroJsonObjectKvToProgram<
-        impl use<'_> + AnythingInProgram,
-        impl use<'_> + AnythingInProgram,
-    > {
-        let Self { key, value } = self;
-        let key = key.to_program(ctx.as_mut());
-        let value = value.to_program(ctx);
-        MacroJsonObjectKvToProgram { key, value }
-    }
-}
-
-define_simple_enum! {
+define_simple_enum_and_to_program! {
 #[derive(Debug, Arbitrary, Mutate, ::borsh::BorshSerialize, ::borsh::BorshDeserialize)]
 enum MacroJsonObjectKey {
     StringLiteral(StringLiteral),
     // TODO: (runtime_key) as RuntimeKeyType
     // TODO: json_string!()
 }
+
+enum MacroJsonObjectKeyType {}
+enum MacroJsonObjectKeyTypeToProgram {}
+enum MacroJsonObjectKeyToProgram {}
 }
 
-impl ToProgram for MacroJsonObjectKey {
-    fn to_program(&self, ctx: ProgramContext<'_, '_>) -> impl use<'_> + AnythingInProgram {
-        _ = ctx;
+enum MacroJsonObjectKeyToProgram<StringLiteral> {
+    StringLiteral(StringLiteral),
+}
+
+impl<StringLiteral: AnythingInProgram> AnythingInProgram
+    for MacroJsonObjectKeyToProgram<StringLiteral>
+{
+    fn to_tokens(&self) -> impl IntoTokens {
         match self {
-            MacroJsonObjectKey::StringLiteral(this) => VerbatimInProgram(this.to_token_stream2()),
+            Self::StringLiteral(this) => this.to_tokens(),
+        }
+    }
+
+    fn to_serde(&self) -> impl IntoTokens {
+        match self {
+            Self::StringLiteral(this) => this.to_serde(),
+        }
+    }
+
+    fn generate_sample_inputs(&self, g: GeneratingSampleInputs<'_>) -> mutatis::Result<()> {
+        match self {
+            Self::StringLiteral(this) => this.generate_sample_inputs(g),
         }
     }
 }
@@ -622,6 +884,12 @@ pub(crate) enum Literal {
     Bool(bool),
     Number(JsonNumber),
     String(StringLiteral),
+}
+
+impl ToProgramSimple for Literal {
+    fn to_program_simple(&self) -> impl AnythingInProgram {
+        VerbatimInProgram(self.to_token_stream2())
+    }
 }
 
 impl MutateWithNoLimit for LiteralMutator {}
@@ -653,8 +921,8 @@ impl MutateWithNoLimit for WellKnownIdentMutator {}
 impl GenerateWithNoLimit for WellKnownIdentMutator {}
 impl DefaultMutateWithNoLimit for WellKnownIdent {}
 
-impl WellKnownIdent {
-    fn to_program(&self) -> impl AnythingInProgram {
+impl ToProgramSimple for WellKnownIdent {
+    fn to_program_simple(&self) -> impl AnythingInProgram {
         match self {
             WellKnownIdent::Null => InProgram {
                 ts: quote!(null),
@@ -714,8 +982,26 @@ impl<V: ValueInProgramSized> AnythingInProgram for MacroJsonRuntimeValueToProgra
 }
 
 impl ToProgram for MacroJsonRuntimeValue {
-    fn to_program(&self, ctx: ProgramContext<'_, '_>) -> impl use<'_> + AnythingInProgram {
-        let val = self.value.value_sized_to_program(ctx);
+    type Type = <ValueOfIntoJson as Value>::Type;
+    type TypeToProgram<'a> = <<ValueOfIntoJson as Value>::Type as Type>::TypeToProgram<'a>;
+
+    fn get_type(&self) -> Self::Type {
+        self.value.ty()
+    }
+
+    fn type_to_program<'a>(
+        ty: &'a Self::Type,
+        ctx: ProgramContext<'_, '_>,
+    ) -> Self::TypeToProgram<'a> {
+        ty.type_to_program(ctx)
+    }
+
+    fn to_program<'a, 'b>(
+        &'a self,
+        ty: &'a Self::TypeToProgram<'b>,
+        ctx: ProgramContext<'_, '_>,
+    ) -> impl use<'a, 'b> + AnythingInProgram {
+        let val = self.value.value_sized_to_program(ty, ctx);
         MacroJsonRuntimeValueToProgram {
             value: val,
             gen_as_type: self.gen_as_type,
@@ -737,6 +1023,12 @@ impl StringLiteral {
 impl MutateWithNoLimit for StringLiteralMutator {}
 impl GenerateWithNoLimit for StringLiteralMutator {}
 impl DefaultMutateWithNoLimit for StringLiteral {}
+
+impl ToProgramSimple for StringLiteral {
+    fn to_program_simple(&self) -> impl use<'_> + AnythingInProgram {
+        VerbatimInProgram(self.to_literal2())
+    }
+}
 
 mod maybe_with_trailing_punct;
 

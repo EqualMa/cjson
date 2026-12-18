@@ -9,6 +9,7 @@ use crate::{
         TypeOfVec, TypeSized,
         array::{ArrayLen, ValueOfArrayToProgram, ValueOfArrayTopLevelNotFromInput},
     },
+    utils::my_cow::MyCow,
     values::{
         Value, ValueInProgram, ValueInProgramSized, ValueNotFromInput, ValueNotFromInputSized,
         ValueSized, ValueTopLevelMaybeFromInput,
@@ -102,9 +103,9 @@ impl<V: ValueSized> From<ValueOfArrayTopLevelNotFromInput<V>> for ValueOfSlice<V
     }
 }
 
-pub(crate) struct ValueOfSliceToProgram<T, V>(ValueOfArrayToProgram<T, V>);
+pub(crate) struct ValueOfSliceToProgram<'a, T, V>(ValueOfArrayToProgram<'a, T, V>);
 
-impl<T: TypeInProgram, V: ValueInProgramSized> ValueInProgram for ValueOfSliceToProgram<T, V> {
+impl<T: TypeInProgram, V: ValueInProgramSized> ValueInProgram for ValueOfSliceToProgram<'_, T, V> {
     fn ty(&self) -> impl IntoTokens {
         let ty_item = self.0.ty_item.to_ty();
         quote!([#ty_item])
@@ -184,16 +185,17 @@ impl<V: ValueSized> Value for ValueOfSlice<V> {
         self.impl_mutate_without_mutating_type(limit, mutations)
     }
 
-    fn value_to_program(
-        &self,
+    fn value_to_program<'a, 'b>(
+        &'a self,
+        TypeOfSliceToProgram(ty_item): &'a <Self::Type as Type>::TypeToProgram<'b>,
         mut ctx: ProgramContext<'_, '_>,
-    ) -> impl use<'_, V> + ValueInProgram {
+    ) -> impl use<'a, 'b, V> + ValueInProgram {
         ValueOfSliceToProgram(ValueOfArrayToProgram {
-            ty_item: self.ty_item.type_to_program(ctx.as_mut()),
+            ty_item: MyCow::Borrowed(ty_item),
             values: self
                 .values
                 .iter()
-                .map(|v| v.value_sized_to_program(ctx.as_mut()))
+                .map(|v| v.value_sized_to_program(ty_item, ctx.as_mut()))
                 .collect(),
         })
     }
@@ -214,7 +216,7 @@ impl<V: ValueNotFromInputSized> ValueNotFromInput for ValueOfSlice<V> {
 
     fn value_not_from_input_to_program(&self) -> impl ValueInProgram {
         ValueOfSliceToProgram(ValueOfArrayToProgram {
-            ty_item: self.ty_item.type_non_generic_to_program(),
+            ty_item: MyCow::Owned(self.ty_item.type_non_generic_to_program()),
             values: self
                 .values
                 .iter()
