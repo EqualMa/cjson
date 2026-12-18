@@ -141,8 +141,30 @@ fn test_sample(sample: Sample<'_>) {
     }
 }
 
-fuzz_target!(|input: &[u8]| -> libfuzzer_sys::Corpus {
-    let Ok(input) = ::borsh::from_slice::<Input>(input) else {
+#[derive(Debug)]
+enum RawInput {
+    Valid(Input),
+    Reject(std::io::Error),
+}
+
+impl<'a> Arbitrary<'a> for RawInput {
+    fn arbitrary(u: &mut arbitrary::Unstructured<'a>) -> arbitrary::Result<Self> {
+        let u = std::mem::replace(u, arbitrary::Unstructured::new(&[]));
+        Self::arbitrary_take_rest(u)
+    }
+
+    fn arbitrary_take_rest(u: arbitrary::Unstructured<'a>) -> arbitrary::Result<Self> {
+        let input = u.take_rest();
+
+        Ok(match ::borsh::from_slice::<Input>(input) {
+            Ok(v) => Self::Valid(v),
+            Err(e) => Self::Reject(e),
+        })
+    }
+}
+
+fuzz_target!(|input: RawInput| -> libfuzzer_sys::Corpus {
+    let RawInput::Valid(input) = input else {
         eprintln!("rejecting invalid input");
         return libfuzzer_sys::Corpus::Reject;
     };
