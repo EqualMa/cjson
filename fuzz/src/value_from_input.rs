@@ -11,7 +11,7 @@ use crate::{
     never_type::{DefineNeverType, NeverType},
     program::{DefinedArgument, GeneratingSampleInputs, ProgramContext},
     simple_enum::impl_mutate_for_simple_enum,
-    types::{Type, TypeInProgram, TypeSized},
+    types::{Type, TypeInProgram, TypeNonGeneric, TypeSized},
     values::{Value, ValueInProgram, ValueInProgramSized, ValueSized, impl_to_expr_of_pointer},
 };
 
@@ -64,10 +64,14 @@ impl<T: TypeSized, TY: TypeInProgram<TypeNonGeneric = T::NonGenericSized>> Value
         quote!( &#arg )
     }
 
-    fn generate_sample_inputs(&self, mut g: GeneratingSampleInputs<'_>) -> mutatis::Result<()> {
-        let ty = self.ty.generate_sample_inputs(g.as_mut())?.into_owned();
+    type TypeNonGeneric = T::NonGenericSized;
 
-        g.generate_sample_argument(self.arg.index(), &ty)
+    fn generate_sample_inputs(
+        &self,
+        ty: &Self::TypeNonGeneric,
+        mut g: GeneratingSampleInputs<'_>,
+    ) -> mutatis::Result<()> {
+        g.generate_sample_argument(self.arg.index(), ty)
     }
 }
 
@@ -118,7 +122,8 @@ impl<T: TypeSized> ValueSized for ValueFromInput<T> {
         &'a self,
         ty: &'a <Self::Type as Type>::TypeToProgram<'b>,
         mut ctx: ProgramContext<'_, '_>,
-    ) -> impl use<'a, 'b, T> + ValueInProgramSized {
+    ) -> impl use<'a, 'b, T>
+    + ValueInProgramSized<TypeNonGeneric = <Self::TypeSized as TypeSized>::NonGenericSized> {
         let arg = ctx.define_arg(ty.to_ty().into_token_stream2());
         ValueFromInputToProgram {
             value: self,
@@ -176,9 +181,14 @@ impl<B: DefineSizedBounds> ValueInProgram for ValueFromInputOfTraitToProgram<'_,
         quote!( &#arg )
     }
 
-    fn generate_sample_inputs(&self, mut g: GeneratingSampleInputs<'_>) -> mutatis::Result<()> {
-        let ty = self.ty.generate_sample_inputs(g.as_mut())?.into_owned();
-        g.generate_sample_argument(self.arg.index(), &ty)
+    type TypeNonGeneric = B::ConcreteTypes;
+
+    fn generate_sample_inputs(
+        &self,
+        ty: &Self::TypeNonGeneric,
+        g: GeneratingSampleInputs<'_>,
+    ) -> mutatis::Result<()> {
+        g.generate_sample_argument(self.arg.index(), ty)
     }
 }
 
@@ -261,9 +271,13 @@ impl<B: DefineBounds> ValueInProgram for ValueFromInputOfTraitMaybeSizedToProgra
         quote!( &#arg )
     }
 
-    fn generate_sample_inputs(&self, mut g: GeneratingSampleInputs<'_>) -> mutatis::Result<()> {
-        let ty = self.ty.generate_sample_inputs(g.as_mut())?;
-        let ty = <_ as Type>::type_into_top_level_input(ty.as_ref());
+    type TypeNonGeneric = B::ConcreteTypes;
+    fn generate_sample_inputs(
+        &self,
+        ty: &Self::TypeNonGeneric,
+        mut g: GeneratingSampleInputs<'_>,
+    ) -> mutatis::Result<()> {
+        let ty = <B::ConcreteTypes as Type>::type_into_top_level_input(ty);
         g.generate_sample_argument(self.arg.index(), &ty)
     }
 }
@@ -323,8 +337,13 @@ impl<T: DefineNeverType> ValueInProgram for NeverValueFromInputToProgram<'_, T> 
         quote!( &#arg )
     }
 
-    fn generate_sample_inputs(&self, g: GeneratingSampleInputs<'_>) -> mutatis::Result<()> {
-        let ty = NeverType::ref_cast(self.define_never_type);
+    type TypeNonGeneric = NeverType<T>;
+
+    fn generate_sample_inputs(
+        &self,
+        ty: &Self::TypeNonGeneric,
+        g: GeneratingSampleInputs<'_>,
+    ) -> mutatis::Result<()> {
         g.generate_sample_argument_impl::<crate::never_type::PanicAsNever<T>>(self.arg.index(), ty)
     }
 }
@@ -374,7 +393,7 @@ impl<T: DefineNeverType> ValueSized for NeverValueFromInput<T> {
         &'a self,
         _: &'a <Self::Type as Type>::TypeToProgram<'b>,
         mut ctx: ProgramContext<'_, '_>,
-    ) -> impl use<'a, 'b, T> + ValueInProgramSized {
+    ) -> impl use<'a, 'b, T> + ValueInProgramSized<TypeNonGeneric = Self::TypeSized> {
         let arg = ctx.define_arg(self.ty.ty().into_token_stream2());
         NeverValueFromInputToProgram {
             arg,
@@ -414,9 +433,14 @@ impl<B: DefineBounds> ValueInProgram for ValueFromInputOfTraitInputTypesToProgra
         quote!( &#arg )
     }
 
-    fn generate_sample_inputs(&self, mut g: GeneratingSampleInputs<'_>) -> mutatis::Result<()> {
-        let ty = self.ty.generate_sample_inputs(g.as_mut())?.into_owned();
-        g.generate_sample_argument(self.arg.index(), &ty)
+    type TypeNonGeneric = <B::ConcreteTypes as TypeNonGeneric>::TopLevelInputTypeNonGeneric;
+
+    fn generate_sample_inputs(
+        &self,
+        ty: &Self::TypeNonGeneric,
+        g: GeneratingSampleInputs<'_>,
+    ) -> mutatis::Result<()> {
+        g.generate_sample_argument(self.arg.index(), ty)
     }
 }
 

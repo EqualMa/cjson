@@ -213,12 +213,14 @@ impl_many!({
             self.to_code(V::to_serde_expr)
         }
 
+        type TypeNonGeneric = EITHER<V::TypeNonGeneric>;
         fn generate_sample_inputs(
             &self,
-            mut g: crate::program::GeneratingSampleInputs<'_>,
+            EITHER { ty_a, ty_b }: &Self::TypeNonGeneric,
+            g: crate::program::GeneratingSampleInputs<'_>,
         ) -> mutatis::Result<()> {
-            _ = self.ty_other.generate_sample_inputs(g.as_mut())?;
-            () = self.val.generate_sample_inputs(g)?;
+            let ty_this = if self.is_a { ty_a } else { ty_b };
+            () = self.val.generate_sample_inputs(ty_this, g)?;
             Ok(())
         }
     }
@@ -332,7 +334,10 @@ impl_many!({
             &'a self,
             ty: &'a <Self::Type as Type>::TypeToProgram<'b>,
             ctx: ProgramContext<'_, '_>,
-        ) -> impl use<'a, 'b, T> + ValueInProgramSized {
+        ) -> impl use<'a, 'b, T>
+        + ValueInProgramSized<
+            TypeNonGeneric = EITHER<<T::TypeSized as TypeSized>::NonGenericSized>,
+        > {
             let (ty_val, ty_other) = if self.is_a {
                 (&ty.a, &ty.b)
             } else {
@@ -356,7 +361,9 @@ impl_many!({
     }
     impl<T: ValueNotFromInputSized> ValueNotFromInputSized for VALUE_EITHER<T> {
         type TypeNonGenericSized = Self::TypeNonGeneric;
-        fn value_not_from_input_sized_to_program(&self) -> impl ValueInProgramSized {
+        fn value_not_from_input_sized_to_program(
+            &self,
+        ) -> impl ValueInProgramSized<TypeNonGeneric = Self::TypeNonGenericSized> {
             EitherValueToProgram {
                 ty_other: self.ty_other.type_non_generic_to_program(),
                 val: self.val.value_not_from_input_sized_to_program(),

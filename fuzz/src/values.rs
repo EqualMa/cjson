@@ -1,3 +1,5 @@
+use std::marker::PhantomData;
+
 use ::mutatis::DefaultMutate;
 use arbitrary::Arbitrary;
 use mutatis::{Generate, Mutate};
@@ -10,7 +12,7 @@ use crate::{
     program::{GeneratingSampleInputs, ProgramContext},
     simple_enum::impl_mutate_for_simple_enum,
     types::{
-        CJsonEither, ExternEither, Type, TypeInProgram, TypeNonGeneric,
+        CJsonEither, ExternEither, GeneratedGenericType, Type, TypeInProgram, TypeNonGeneric,
         TypeNonGenericIntoTypeWithInto, TypeNonGenericSized, TypeOfOption, TypeSized,
     },
     utils::impl_many,
@@ -49,7 +51,9 @@ macro_rules! impl_pointer_value_to_program {
             &'value_to_program_a self,
             ty: &'value_to_program_a <Self::Type as crate::types::Type>::TypeToProgram<'value_to_program_b>,
             ctx: crate::program::ProgramContext<'_, '_>,
-        ) -> impl use<'value_to_program_a, 'value_to_program_b, $($captures)*> + crate::values::ValueInProgram {
+        ) -> impl use<'value_to_program_a, 'value_to_program_b, $($captures)*> + crate::values::ValueInProgram<
+            TypeNonGeneric = <Self::Type as crate::types::Type>::NonGeneric
+        > {
             self.value_sized_to_program(ty, ctx)
         }
     };
@@ -61,7 +65,9 @@ macro_rules! impl_value_sized_to_program_not_from_input {
             &'value_to_program_a self,
             _: &'value_to_program_a <Self::Type as crate::types::Type>::TypeToProgram<'value_to_program_b>,
             _: crate::program::ProgramContext<'_, '_>,
-        ) -> impl use<'value_to_program_a, 'value_to_program_b, $($captures)*> + crate::values::ValueInProgramSized {
+        ) -> impl use<'value_to_program_a, 'value_to_program_b, $($captures)*> + crate::values::ValueInProgramSized<
+            TypeNonGeneric = <Self::TypeSized as crate::types::TypeSized>::NonGenericSized
+        > {
             self.value_not_from_input_sized_to_program()
         }
     };
@@ -69,7 +75,9 @@ macro_rules! impl_value_sized_to_program_not_from_input {
 
 macro_rules! impl_pointer_value_not_from_input_to_into_tokens {
     () => {
-        fn value_not_from_input_to_program(&self) -> impl crate::values::ValueInProgram {
+        fn value_not_from_input_to_program(
+            &self,
+        ) -> impl crate::values::ValueInProgram<TypeNonGeneric = Self::TypeNonGeneric> {
             self.value_not_from_input_sized_to_program()
         }
     };
@@ -104,7 +112,12 @@ pub(crate) trait ValueInProgram {
         quote!( ::serde_json::to_value(&(#val)).unwrap() )
     }
 
-    fn generate_sample_inputs(&self, g: GeneratingSampleInputs<'_>) -> mutatis::Result<()>;
+    type TypeNonGeneric;
+    fn generate_sample_inputs(
+        &self,
+        ty: &Self::TypeNonGeneric,
+        g: GeneratingSampleInputs<'_>,
+    ) -> mutatis::Result<()>;
 }
 
 pub(crate) trait ValueInProgramSized: ValueInProgram {
@@ -140,8 +153,13 @@ impl<T: ?Sized + ValueInProgram> ValueInProgram for Box<T> {
         T::to_serde_json_value_expr(self)
     }
 
-    fn generate_sample_inputs(&self, g: GeneratingSampleInputs<'_>) -> mutatis::Result<()> {
-        T::generate_sample_inputs(self, g)
+    type TypeNonGeneric = T::TypeNonGeneric;
+    fn generate_sample_inputs(
+        &self,
+        ty: &Self::TypeNonGeneric,
+        g: GeneratingSampleInputs<'_>,
+    ) -> mutatis::Result<()> {
+        T::generate_sample_inputs(self, ty, g)
     }
 }
 
@@ -159,7 +177,12 @@ pub(crate) trait ErasedValueInProgram {
     fn erased_to_expr_of_arc(&self) -> TokenStream;
     fn erased_to_serde_expr(&self) -> TokenStream;
     fn erased_to_serde_json_value_expr(&self) -> TokenStream;
-    fn erased_generate_sample_inputs(&self, g: GeneratingSampleInputs<'_>) -> mutatis::Result<()>;
+    type ErasedTypeNonGeneric;
+    fn erased_generate_sample_inputs(
+        &self,
+        ty: &Self::ErasedTypeNonGeneric,
+        g: GeneratingSampleInputs<'_>,
+    ) -> mutatis::Result<()>;
 }
 
 pub(crate) trait ErasedValueInProgramSized: ErasedValueInProgram {
@@ -195,8 +218,13 @@ impl<T: ?Sized + ValueInProgram> ErasedValueInProgram for T {
         T::to_serde_json_value_expr(self).into_token_stream2()
     }
 
-    fn erased_generate_sample_inputs(&self, g: GeneratingSampleInputs<'_>) -> mutatis::Result<()> {
-        T::generate_sample_inputs(self, g)
+    type ErasedTypeNonGeneric = T::TypeNonGeneric;
+    fn erased_generate_sample_inputs(
+        &self,
+        ty: &Self::ErasedTypeNonGeneric,
+        g: GeneratingSampleInputs<'_>,
+    ) -> mutatis::Result<()> {
+        T::generate_sample_inputs(self, ty, g)
     }
 }
 
@@ -209,8 +237,8 @@ impl<T: ?Sized + ValueInProgramSized> ErasedValueInProgramSized for T {
 impl_many!({
     {
         {
-            type VIP<'a> = dyn 'a + ErasedValueInProgram;
-            type VIPSized<'a> = dyn 'a + ErasedValueInProgramSized;
+            type VIP<'a, TNG> = dyn 'a + ErasedValueInProgram<ErasedTypeNonGeneric = TNG>;
+            type VIPSized<'a, TNG> = dyn 'a + ErasedValueInProgramSized<ErasedTypeNonGeneric = TNG>;
         }
     }
 
@@ -224,7 +252,7 @@ impl_many!({
             }
         }
 
-        impl ValueInProgram for THIS<'_> {
+        impl<TNG> ValueInProgram for THIS<'_, TNG> {
             fn ty(&self) -> impl IntoTokens {
                 Self::erased_ty(self)
             }
@@ -253,13 +281,19 @@ impl_many!({
                 Self::erased_to_serde_json_value_expr(self)
             }
 
-            fn generate_sample_inputs(&self, g: GeneratingSampleInputs<'_>) -> mutatis::Result<()> {
-                Self::erased_generate_sample_inputs(self, g)
+            type TypeNonGeneric = TNG;
+
+            fn generate_sample_inputs(
+                &self,
+                ty: &Self::TypeNonGeneric,
+                g: GeneratingSampleInputs<'_>,
+            ) -> mutatis::Result<()> {
+                Self::erased_generate_sample_inputs(self, ty, g)
             }
         }
     });
 
-    impl ValueInProgramSized for VIPSized<'_> {
+    impl<TNG> ValueInProgramSized for VIPSized<'_, TNG> {
         fn to_expr(&self) -> impl IntoTokens {
             Self::erased_to_expr(self)
         }
@@ -299,7 +333,7 @@ pub(crate) trait Value:
         // TODO: currently the returned value cannot borrow from ty
         ty: &'a <Self::Type as Type>::TypeToProgram<'b>,
         ctx: ProgramContext<'_, '_>,
-    ) -> impl use<'a, 'b, Self> + ValueInProgram;
+    ) -> impl use<'a, 'b, Self> + ValueInProgram<TypeNonGeneric = <Self::Type as Type>::NonGeneric>;
 }
 
 pub(crate) trait ValueSized: Value<Type = Self::TypeSized> {
@@ -308,7 +342,8 @@ pub(crate) trait ValueSized: Value<Type = Self::TypeSized> {
         &'a self,
         ty: &'a <Self::Type as Type>::TypeToProgram<'b>,
         ctx: ProgramContext<'_, '_>,
-    ) -> impl use<'a, 'b, Self> + ValueInProgramSized;
+    ) -> impl use<'a, 'b, Self>
+    + ValueInProgramSized<TypeNonGeneric = <Self::TypeSized as TypeSized>::NonGenericSized>;
 }
 
 #[cfg(remove)]
@@ -348,7 +383,9 @@ impl<V: Value> ValueMaybeSized for V {
 pub(crate) trait ValueNotFromInput: Value<Type = Self::TypeNonGeneric> {
     type TypeNonGeneric: TypeNonGeneric;
     fn is_unreachable(&self) -> bool;
-    fn value_not_from_input_to_program(&self) -> impl ValueInProgram;
+    fn value_not_from_input_to_program(
+        &self,
+    ) -> impl ValueInProgram<TypeNonGeneric = Self::TypeNonGeneric>;
 }
 
 pub(crate) trait ValueNotFromInputSized:
@@ -357,25 +394,30 @@ pub(crate) trait ValueNotFromInputSized:
     + ValueNotFromInput<TypeNonGeneric = Self::TypeNonGenericSized>
 {
     type TypeNonGenericSized: TypeNonGenericSized;
-    fn value_not_from_input_sized_to_program(&self) -> impl ValueInProgramSized;
+    fn value_not_from_input_sized_to_program(
+        &self,
+    ) -> impl ValueInProgramSized<TypeNonGeneric = Self::TypeNonGenericSized>;
 }
 
 pub(crate) struct ValueNotFromInputSizedToProgram<
     TY: ToTokens,
     T: ToTokens,
     TSerde: ValueNotFromInputSizedToProgramToTokens,
+    TNG,
 > {
     pub ty: TY,
     pub expr: T,
     pub serde: TSerde,
+    pub _tng: PhantomData<TNG>,
 }
 
-impl<TY: ToTokens, T: ToTokens> ValueNotFromInputSizedToProgram<TY, T, SameAsExpr> {
+impl<TY: ToTokens, T: ToTokens, TNG> ValueNotFromInputSizedToProgram<TY, T, SameAsExpr, TNG> {
     pub(crate) fn new(ty: TY, expr: T) -> Self {
         Self {
             ty,
             expr,
             serde: SameAsExpr {},
+            _tng: PhantomData,
         }
     }
 }
@@ -407,8 +449,8 @@ impl ValueNotFromInputSizedToProgramToTokens for SameAsExpr {
     }
 }
 
-impl<TY: ToTokens, T: ToTokens, TSerde: ValueNotFromInputSizedToProgramToTokens> ValueInProgram
-    for ValueNotFromInputSizedToProgram<TY, T, TSerde>
+impl<TY: ToTokens, T: ToTokens, TSerde: ValueNotFromInputSizedToProgramToTokens, TNG> ValueInProgram
+    for ValueNotFromInputSizedToProgram<TY, T, TSerde, TNG>
 {
     fn ty(&self) -> impl IntoTokens {
         &self.ty
@@ -421,13 +463,19 @@ impl<TY: ToTokens, T: ToTokens, TSerde: ValueNotFromInputSizedToProgramToTokens>
             .value_not_from_input_sized_to_program_to_tokens(&self.expr)
     }
 
-    fn generate_sample_inputs(&self, _: GeneratingSampleInputs<'_>) -> mutatis::Result<()> {
+    type TypeNonGeneric = TNG;
+
+    fn generate_sample_inputs(
+        &self,
+        _: &Self::TypeNonGeneric,
+        _: GeneratingSampleInputs<'_>,
+    ) -> mutatis::Result<()> {
         Ok(())
     }
 }
 
-impl<TY: ToTokens, T: ToTokens, TSerde: ValueNotFromInputSizedToProgramToTokens> ValueInProgramSized
-    for ValueNotFromInputSizedToProgram<TY, T, TSerde>
+impl<TY: ToTokens, T: ToTokens, TSerde: ValueNotFromInputSizedToProgramToTokens, TNG>
+    ValueInProgramSized for ValueNotFromInputSizedToProgram<TY, T, TSerde, TNG>
 {
     fn to_expr(&self) -> impl IntoTokens {
         &self.expr
@@ -702,24 +750,12 @@ impl_many!({
             FiniteFloatDefaultMutator.mutate(mutations, self)
         }
 
-        fn value_to_program<'a, 'b>(
-            &'a self,
-            ty: &'a <Self::Type as Type>::TypeToProgram<'b>,
-            ctx: ProgramContext<'_, '_>,
-        ) -> impl use<'a, 'b> + ValueInProgram {
-            self.value_sized_to_program(ty, ctx)
-        }
+        impl_pointer_value_to_program! {}
     }
 
     impl ValueSized for Finite<F> {
         type TypeSized = Self::Type;
-        fn value_sized_to_program<'a, 'b>(
-            &'a self,
-            _: &'a <Self::Type as Type>::TypeToProgram<'b>,
-            _: ProgramContext<'_, '_>,
-        ) -> impl use<'a, 'b> + ValueInProgramSized {
-            self.value_not_from_input_sized_to_program()
-        }
+        impl_value_sized_to_program_not_from_input! {}
     }
 
     impl ValueNotFromInput for Finite<F> {
@@ -733,7 +769,9 @@ impl_many!({
 
     impl ValueNotFromInputSized for Finite<F> {
         type TypeNonGenericSized = Self::Type;
-        fn value_not_from_input_sized_to_program(&self) -> impl ValueInProgramSized {
+        fn value_not_from_input_sized_to_program(
+            &self,
+        ) -> impl ValueInProgramSized<TypeNonGeneric = Self::TypeNonGenericSized> {
             let float = make_literal(self.0);
             let new_method = finite_new_method!();
             let ts = quote!( ::cjson::values::Finite::#new_method(#float).unwrap() );

@@ -1,4 +1,26 @@
-use mutatis::{DefaultMutate, Generate, Mutate};
+use mutatis::{Context, DefaultMutate, Generate, Mutate, Session};
+
+struct JustGenerator<F>(Option<F>);
+
+impl<F, V: ?Sized> Mutate<V> for JustGenerator<F> {
+    fn mutate(&mut self, _: &mut mutatis::Candidates<'_>, _: &mut V) -> mutatis::Result<()> {
+        panic!("JustGenerator::mutate should not be called")
+    }
+}
+
+impl<F: FnOnce(&mut Context) -> mutatis::Result<V>, V> Generate<V> for JustGenerator<F> {
+    fn generate(&mut self, context: &mut Context) -> mutatis::Result<V> {
+        let f = self.0.take().unwrap();
+        f(context)
+    }
+}
+
+pub fn session_just_generate<V>(
+    session: &mut Session,
+    f: impl FnOnce(&mut Context) -> mutatis::Result<V>,
+) -> mutatis::Result<V> {
+    session.generate_with(&mut JustGenerator(Some(f)))
+}
 
 #[derive(Default)]
 pub struct BoxedMutator<T: ?Sized>(pub Box<T>);

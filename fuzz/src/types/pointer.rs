@@ -158,11 +158,14 @@ impl_many!({
             self.0.to_serde_json_value_expr()
         }
 
+        type TypeNonGeneric = POINTER_TYPE<V::TypeNonGeneric>;
+
         fn generate_sample_inputs(
             &self,
+            POINTER_TYPE(ty): &Self::TypeNonGeneric,
             g: crate::program::GeneratingSampleInputs<'_>,
         ) -> mutatis::Result<()> {
-            self.0.generate_sample_inputs(g)
+            self.0.generate_sample_inputs(ty, g)
         }
     }
 
@@ -172,7 +175,8 @@ impl_many!({
             &'a self,
             PointerTypeToProgram(ty): &'a <Self::Type as Type>::TypeToProgram<'b>,
             ctx: ProgramContext<'_, '_>,
-        ) -> impl use<'a, 'b, V> + ValueInProgramSized {
+        ) -> impl use<'a, 'b, V> + ValueInProgramSized<TypeNonGeneric = <Self::Type as Type>::NonGeneric>
+        {
             POINTER_VALUE_TO_PROGRAM(self.0.value_to_program(ty, ctx))
         }
     }
@@ -188,7 +192,9 @@ impl_many!({
 
     impl<V: ValueNotFromInput> ValueNotFromInputSized for POINTER_VALUE<V> {
         type TypeNonGenericSized = Self::TypeNonGeneric;
-        fn value_not_from_input_sized_to_program(&self) -> impl ValueInProgramSized {
+        fn value_not_from_input_sized_to_program(
+            &self,
+        ) -> impl ValueInProgramSized<TypeNonGeneric = Self::TypeNonGenericSized> {
             POINTER_VALUE_TO_PROGRAM(self.0.value_not_from_input_to_program())
         }
     }

@@ -105,7 +105,12 @@ impl<V: ValueSized> From<ValueOfArrayTopLevelNotFromInput<V>> for ValueOfSlice<V
 
 pub(crate) struct ValueOfSliceToProgram<'a, T, V>(ValueOfArrayToProgram<'a, T, V>);
 
-impl<T: TypeInProgram, V: ValueInProgramSized> ValueInProgram for ValueOfSliceToProgram<'_, T, V> {
+impl<
+    T: TypeInProgram<TypeNonGeneric = TNG>,
+    V: ValueInProgramSized<TypeNonGeneric = TNG>,
+    TNG: TypeNonGenericSized,
+> ValueInProgram for ValueOfSliceToProgram<'_, T, V>
+{
     fn ty(&self) -> impl IntoTokens {
         let ty_item = self.0.ty_item.to_ty();
         quote!([#ty_item])
@@ -138,11 +143,13 @@ impl<T: TypeInProgram, V: ValueInProgramSized> ValueInProgram for ValueOfSliceTo
         self.0.to_serde_json_value_expr()
     }
 
+    type TypeNonGeneric = TypeOfSlice<V::TypeNonGeneric>;
     fn generate_sample_inputs(
         &self,
+        TypeOfSlice(ty_item): &Self::TypeNonGeneric,
         g: crate::program::GeneratingSampleInputs<'_>,
     ) -> mutatis::Result<()> {
-        self.0.generate_sample_inputs(g)
+        self.0.impl_generate_sample_inputs(ty_item, g)
     }
 }
 
@@ -189,7 +196,8 @@ impl<V: ValueSized> Value for ValueOfSlice<V> {
         &'a self,
         TypeOfSliceToProgram(ty_item): &'a <Self::Type as Type>::TypeToProgram<'b>,
         mut ctx: ProgramContext<'_, '_>,
-    ) -> impl use<'a, 'b, V> + ValueInProgram {
+    ) -> impl use<'a, 'b, V> + ValueInProgram<TypeNonGeneric = TypeOfSlice<<V::Type as Type>::NonGeneric>>
+    {
         ValueOfSliceToProgram(ValueOfArrayToProgram {
             ty_item: MyCow::Borrowed(ty_item),
             values: self
@@ -214,7 +222,9 @@ impl<V: ValueNotFromInputSized> ValueNotFromInput for ValueOfSlice<V> {
         self.values.iter().any(V::is_unreachable)
     }
 
-    fn value_not_from_input_to_program(&self) -> impl ValueInProgram {
+    fn value_not_from_input_to_program(
+        &self,
+    ) -> impl ValueInProgram<TypeNonGeneric = Self::TypeNonGeneric> {
         ValueOfSliceToProgram(ValueOfArrayToProgram {
             ty_item: MyCow::Owned(self.ty_item.type_non_generic_to_program()),
             values: self

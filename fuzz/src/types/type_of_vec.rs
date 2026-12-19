@@ -123,13 +123,15 @@ impl<T: TypeInProgram, V: ValueInProgramSized> ValueInProgram for ValueOfVecToPr
         quote!( ::serde_json::Value::Array(#vec) )
     }
 
+    type TypeNonGeneric = TypeOfVec<V::TypeNonGeneric>;
+
     fn generate_sample_inputs(
         &self,
+        TypeOfVec(ty): &Self::TypeNonGeneric,
         mut g: crate::program::GeneratingSampleInputs<'_>,
     ) -> mutatis::Result<()> {
-        _ = self.ty_item.generate_sample_inputs(g.as_mut())?;
         for v in &self.values {
-            () = v.generate_sample_inputs(g.as_mut())?;
+            () = v.generate_sample_inputs(ty, g.as_mut())?;
         }
         Ok(())
     }
@@ -202,7 +204,8 @@ impl<V: ValueSized> ValueSized for ValueOfVec<V> {
         &'a self,
         TypeOfVecToProgram(ty_item): &'a <Self::Type as Type>::TypeToProgram<'b>,
         mut ctx: ProgramContext<'_, '_>,
-    ) -> impl use<'a, 'b, V> + ValueInProgramSized {
+    ) -> impl use<'a, 'b, V>
+    + ValueInProgramSized<TypeNonGeneric = TypeOfVec<<V::Type as Type>::NonGeneric>> {
         ValueOfVecToProgram {
             ty_item: MyCow::Borrowed(ty_item),
             values: self
@@ -224,7 +227,9 @@ impl<V: ValueNotFromInputSized> ValueNotFromInput for ValueOfVec<V> {
 }
 impl<V: ValueNotFromInputSized> ValueNotFromInputSized for ValueOfVec<V> {
     type TypeNonGenericSized = Self::TypeNonGeneric;
-    fn value_not_from_input_sized_to_program(&self) -> impl ValueInProgramSized {
+    fn value_not_from_input_sized_to_program(
+        &self,
+    ) -> impl ValueInProgramSized<TypeNonGeneric = Self::TypeNonGenericSized> {
         ValueOfVecToProgram {
             ty_item: self.ty_item.type_non_generic_to_program(),
             values: self

@@ -52,15 +52,15 @@ impl<T: TypeInProgram, V: ValueInProgramSized> ValueInProgram for ValueOfOptionT
         }
     }
 
+    type TypeNonGeneric = TypeOfOption<V::TypeNonGeneric>;
     fn generate_sample_inputs(
         &self,
+        TypeOfOption(ty_some): &Self::TypeNonGeneric,
         g: crate::program::GeneratingSampleInputs<'_>,
     ) -> mutatis::Result<()> {
         match self {
-            ValueOfOptionToProgram::None { ty_some } => {
-                ty_some.generate_sample_inputs(g).map(|_| ())
-            }
-            ValueOfOptionToProgram::Some(val) => val.generate_sample_inputs(g),
+            ValueOfOptionToProgram::None { ty_some: _ } => Ok(()),
+            ValueOfOptionToProgram::Some(val) => val.generate_sample_inputs(ty_some, g),
         }
     }
 }
@@ -153,7 +153,8 @@ impl<V: ValueSized> ValueSized for ValueOfOption<V> {
         &'a self,
         ty: &'a <Self::Type as Type>::TypeToProgram<'b>,
         ctx: ProgramContext<'_, '_>,
-    ) -> impl use<'a, 'b, V> + ValueInProgramSized {
+    ) -> impl use<'a, 'b, V> + ValueInProgramSized<TypeNonGeneric = <Self::Type as Type>::NonGeneric>
+    {
         let ty_some = &ty.0;
         match self {
             ValueOfOption::Some(v) => {
@@ -180,7 +181,9 @@ impl<V: ValueNotFromInputSized> ValueNotFromInput for ValueOfOption<V> {
 
 impl<V: ValueNotFromInputSized> ValueNotFromInputSized for ValueOfOption<V> {
     type TypeNonGenericSized = Self::TypeNonGeneric;
-    fn value_not_from_input_sized_to_program(&self) -> impl ValueInProgramSized {
+    fn value_not_from_input_sized_to_program(
+        &self,
+    ) -> impl ValueInProgramSized<TypeNonGeneric = Self::TypeNonGenericSized> {
         match self {
             ValueOfOption::Some(v) => {
                 ValueOfOptionToProgram::Some(v.value_not_from_input_sized_to_program())

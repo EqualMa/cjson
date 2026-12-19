@@ -170,12 +170,14 @@ impl_many!({
             let b = b.to_serde_expr();
             quote!( #p(#a, #b) )
         }
+        type TypeNonGeneric = CHAIN<T::TypeNonGeneric>;
         fn generate_sample_inputs(
             &self,
+            CHAIN(ty_a, ty_b): &Self::TypeNonGeneric,
             mut g: crate::program::GeneratingSampleInputs<'_>,
         ) -> mutatis::Result<()> {
-            () = self.0.generate_sample_inputs(g.as_mut())?;
-            () = self.1.generate_sample_inputs(g.as_mut())?;
+            () = self.0.generate_sample_inputs(ty_a, g.as_mut())?;
+            () = self.1.generate_sample_inputs(ty_b, g.as_mut())?;
             Ok(())
         }
     }
@@ -238,7 +240,8 @@ impl_many!({
             &'a self,
             ChainTypeToProgram(ty_a, ty_b): &'a <Self::Type as Type>::TypeToProgram<'b>,
             mut ctx: crate::program::ProgramContext<'_, '_>,
-        ) -> impl use<'a, 'b, V> + ValueInProgramSized {
+        ) -> impl use<'a, 'b, V>
+        + ValueInProgramSized<TypeNonGeneric = CHAIN<<V::Type as Type>::NonGeneric>> {
             ChainValueToProgram(
                 self.0.value_sized_to_program(ty_a, ctx.as_mut()),
                 self.1.value_sized_to_program(ty_b, ctx.as_mut()),
@@ -256,7 +259,9 @@ impl_many!({
 
     impl<V: ValueNotFromInputSized> ValueNotFromInputSized for CHAIN<V> {
         type TypeNonGenericSized = Self::TypeNonGeneric;
-        fn value_not_from_input_sized_to_program(&self) -> impl ValueInProgramSized {
+        fn value_not_from_input_sized_to_program(
+            &self,
+        ) -> impl ValueInProgramSized<TypeNonGeneric = Self::TypeNonGenericSized> {
             ChainValueToProgram(
                 self.0.value_not_from_input_sized_to_program(),
                 self.1.value_not_from_input_sized_to_program(),

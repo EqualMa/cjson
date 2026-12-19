@@ -13,7 +13,7 @@ use crate::{
     program::{GeneratingSampleInputs, ProgramContext},
     simple_enum::{define_simple_enum, impl_mutate_for_simple_enum},
     traits::{self, Trait},
-    types::Type,
+    types::{Type, TypeInProgram},
     utils::impl_many,
     values::{JsonNumber, Value, ValueInProgram, ValueInProgramSized, ValueSized as _},
 };
@@ -947,12 +947,15 @@ impl_mutate_for_simple_enum!({
     }
 });
 
-pub(crate) struct MacroJsonRuntimeValueToProgram<V> {
+pub(crate) struct MacroJsonRuntimeValueToProgram<T, V> {
+    ty: T,
     value: V,
     gen_as_type: bool,
 }
 
-impl<V: ValueInProgramSized> AnythingInProgram for MacroJsonRuntimeValueToProgram<V> {
+impl<T: TypeInProgram, V: ValueInProgramSized<TypeNonGeneric = T::TypeNonGeneric>> AnythingInProgram
+    for MacroJsonRuntimeValueToProgram<T, V>
+{
     fn to_tokens(&self) -> impl IntoTokens {
         let val = self.value.to_expr();
 
@@ -976,8 +979,10 @@ impl<V: ValueInProgramSized> AnythingInProgram for MacroJsonRuntimeValueToProgra
         self.value.to_serde_json_value_expr()
     }
 
-    fn generate_sample_inputs(&self, g: GeneratingSampleInputs<'_>) -> mutatis::Result<()> {
-        self.value.generate_sample_inputs(g)
+    fn generate_sample_inputs(&self, mut g: GeneratingSampleInputs<'_>) -> mutatis::Result<()> {
+        let tng = self.ty.generate_sample_inputs(g.as_mut())?.into_owned();
+        let tng = &tng;
+        self.value.generate_sample_inputs(tng, g)
     }
 }
 
@@ -1003,6 +1008,7 @@ impl ToProgram for MacroJsonRuntimeValue {
     ) -> impl use<'a, 'b> + AnythingInProgram {
         let val = self.value.value_sized_to_program(ty, ctx);
         MacroJsonRuntimeValueToProgram {
+            ty: crate::utils::my_cow::MyCow::Borrowed(ty),
             value: val,
             gen_as_type: self.gen_as_type,
         }

@@ -1,6 +1,7 @@
 use typed_quote::{IntoTokens, quote};
 
 use crate::{
+    types::Type,
     utils::impl_many,
     values::{
         Value, ValueInProgram, ValueInProgramSized, ValueNotFromInput, ValueNotFromInputSized,
@@ -45,11 +46,14 @@ impl_many!({
             quote!( #WRAP_INNER_TYPE(#WRAP_SERDE(#inner)) )
         }
 
+        type TypeNonGeneric = OF_ITER<T::TypeNonGeneric>;
+
         fn generate_sample_inputs(
             &self,
+            OF_ITER(ty): &Self::TypeNonGeneric,
             g: crate::program::GeneratingSampleInputs<'_>,
         ) -> mutatis::Result<()> {
-            self.0.generate_sample_inputs(g)
+            self.0.generate_sample_inputs(ty, g)
         }
     }
 
@@ -101,7 +105,8 @@ impl_many!({
             &'a self,
             ty: &'a <Self::Type as super::Type>::TypeToProgram<'b>,
             ctx: crate::program::ProgramContext<'_, '_>,
-        ) -> impl use<'a, 'b, T> + ValueInProgramSized {
+        ) -> impl use<'a, 'b, T>
+        + ValueInProgramSized<TypeNonGeneric = OF_ITER<<T::Type as Type>::NonGeneric>> {
             let ty = &ty.0;
             WrapValueToProgram(self.0.value_sized_to_program(ty, ctx))
         }
@@ -118,7 +123,9 @@ impl_many!({
 
     impl<T: ValueNotFromInputSized> ValueNotFromInputSized for OF_ITER<T> {
         type TypeNonGenericSized = Self::TypeNonGeneric;
-        fn value_not_from_input_sized_to_program(&self) -> impl ValueInProgramSized {
+        fn value_not_from_input_sized_to_program(
+            &self,
+        ) -> impl ValueInProgramSized<TypeNonGeneric = Self::TypeNonGenericSized> {
             WrapValueToProgram(self.0.value_not_from_input_sized_to_program())
         }
     }

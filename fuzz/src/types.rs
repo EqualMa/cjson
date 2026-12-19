@@ -412,7 +412,9 @@ macro_rules! define_union_of_raw_types {
 
             impl ValueNotFromInputSized for ValueOfRawTypesNotFromInput {
                 type TypeNonGenericSized = Self::Type;
-                fn value_not_from_input_sized_to_program(&self) -> impl ValueInProgramSized {
+                fn value_not_from_input_sized_to_program(&self) -> impl ValueInProgramSized<
+                    TypeNonGeneric = Self::Type
+                > {
                     let (ty, ts) = match self {$(
                         Self::$Variant(this) => (
                             quote! $variant_body.into_token_stream2(),
@@ -563,7 +565,9 @@ macro_rules! define_union_of_non_generic_types {
 
             impl ValueNotFromInputSized for ValueOfNonGenericTypesNotFromInput {
                 type TypeNonGenericSized = Self::Type;
-                fn value_not_from_input_sized_to_program(&self) -> impl ValueInProgramSized {
+                fn value_not_from_input_sized_to_program(&self) -> impl ValueInProgramSized<
+                    TypeNonGeneric = Self::Type
+                > {
                     let (ty, expr, serde) = match self {$(
                         Self::$Variant(val) => {
                             let val = val.value_not_from_input_sized_to_program();
@@ -578,6 +582,7 @@ macro_rules! define_union_of_non_generic_types {
                         ty,
                         expr,
                         serde,
+                        _tng: std::marker::PhantomData,
                     }
                 }
             }
@@ -695,7 +700,9 @@ impl_many!({
 
     impl ValueNotFromInputSized for SINGLETON {
         type TypeNonGenericSized = Self;
-        fn value_not_from_input_sized_to_program(&self) -> impl ValueInProgramSized {
+        fn value_not_from_input_sized_to_program(
+            &self,
+        ) -> impl ValueInProgramSized<TypeNonGeneric = Self::TypeNonGenericSized> {
             ValueNotFromInputSizedToProgram::new(tokens(), tokens())
         }
     }
@@ -859,7 +866,9 @@ impl TypeNonGeneric for JsonLiteral {
 impl ValueNotFromInputSized for JsonLiteral {
     type TypeNonGenericSized = Self;
 
-    fn value_not_from_input_sized_to_program(&self) -> impl ValueInProgramSized {
+    fn value_not_from_input_sized_to_program(
+        &self,
+    ) -> impl ValueInProgramSized<TypeNonGeneric = Self::TypeNonGenericSized> {
         let (ty, expr) = match self {
             JsonLiteral::Null(this) => {
                 let this = this.value_not_from_input_sized_to_program();

@@ -275,6 +275,7 @@ macro_rules! define_value_to_program {
     (
         $(#$attr:tt)*
         $vis:vis enum $EnumName:ident
+        TypeNonGeneric[$TypeNonGeneric:ty]
         $(from_input {$(<$from_input:lifetime>)? $FromInput:ident($FromInputTy:ty)})?
         $(Sized $Sized:tt)?
         tts[$({$Variant:ident $($bounds:tt)*})*]
@@ -361,7 +362,13 @@ macro_rules! define_value_to_program {
                 }
             }
 
-            fn generate_sample_inputs(&self, g: GeneratingSampleInputs<'_>) -> mutatis::Result<()> {
+            type TypeNonGeneric = $TypeNonGeneric;
+
+            fn generate_sample_inputs(
+                &self,
+                ty: &Self::TypeNonGeneric,
+                g: GeneratingSampleInputs<'_>,
+            ) -> mutatis::Result<()> {
                 #[cfg(trace_fuzz_mutate)]
                 eprintln!(
                     concat!("ValueInProgram::generate_sample_inputs for ", stringify!($TraitNameForTrace), " ", stringify!($EnumName), "::{}::<{}>"),
@@ -384,10 +391,15 @@ macro_rules! define_value_to_program {
                 );
                 let res = match self {
                     $(
-                    Self::$FromInput(this) => this.generate_sample_inputs(g),
+                    Self::$FromInput(this) => this.generate_sample_inputs(ty, g),
                     )?
                     $(
-                    Self::$Variant(this) => this.generate_sample_inputs(g),
+                    Self::$Variant(this) => {
+                        let Self::TypeNonGeneric::$Variant(ty) = ty else {
+                            unreachable!()
+                        };
+                        this.generate_sample_inputs(ty, g)
+                    },
                     )*
                 };
 
@@ -901,10 +913,17 @@ macro_rules! define {
                 }
 
                 ident_list! {
-                    [$({ $TraitVariant ValueInProgramSized })+]
+                    [$({
+                        $TraitVariant
+                        ValueInProgramSized<TypeNonGeneric = <
+                            <$VariantType as Type>::TopLevelInputType
+                            as TypeSized
+                        >::NonGenericSized>
+                    })+]
                     macro_bang { define_value_to_program! }
                     prepend {
                         $vis enum ValueMaybeFromInputOfTraitInputTypesToProgram
+                        TypeNonGeneric[TraitInputTypesNonGeneric]
                         from_input {
                             <'a>
                             __FromInput(ValueFromInputOfTraitInputTypesToProgram<'a, $TraitName>)
@@ -920,7 +939,9 @@ macro_rules! define {
                         &'a self,
                         ty: &'a <Self::Type as Type>::TypeToProgram<'b>,
                         ctx: ProgramContext<'_, '_>,
-                    ) -> impl use<'a, 'b> + ValueInProgramSized {
+                    ) -> impl use<'a, 'b> + ValueInProgramSized<
+                        TypeNonGeneric = <Self::TypeSized as TypeSized>::NonGenericSized
+                    > {
                         match self {
                             Self::__FromInput(val) => ValueMaybeFromInputOfTraitInputTypesToProgram::__FromInput({
                                 let TraitInputTypesToProgram::__Generic(ty) = ty else {
@@ -935,7 +956,7 @@ macro_rules! define {
                                         unreachable!()
                                     };
                                     val.value_sized_to_program(ty, ctx)
-                                }) as Box<dyn ErasedValueInProgramSized>
+                                }) as Box<dyn ErasedValueInProgramSized<ErasedTypeNonGeneric = _>>
                             ),
                             )+
                         }
@@ -1009,14 +1030,16 @@ macro_rules! define {
 
                 impl ValueNotFromInputSized for ValueNotFromInputOfTraitInputTypesNonGeneric {
                     type TypeNonGenericSized = Self::TypeNonGeneric;
-                    fn value_not_from_input_sized_to_program(&self) -> impl ValueInProgramSized {
+                    fn value_not_from_input_sized_to_program(&self) -> impl ValueInProgramSized<
+                        TypeNonGeneric = Self::TypeNonGenericSized
+                    > {
                         match self {$(
                             Self::$TraitVariant(val) => {
                                 let val = val.value_not_from_input_sized_to_program();
                                 let ty = val.ty().into_token_stream2();
                                 let expr = val.to_expr().into_token_stream2();
                                 let serde = val.to_serde_expr().into_token_stream2();
-                                ValueNotFromInputSizedToProgram { ty, expr, serde }
+                                ValueNotFromInputSizedToProgram { ty, expr, serde, _tng: core::marker::PhantomData }
                             },
                         )+}
                     }
@@ -1027,10 +1050,14 @@ macro_rules! define {
                 [$($TraitNameForSized)?] // missing $TraitNameForSized means $TraitName is Sized
                 {
                     ident_list! {
-                        [$({ $TraitVariant ValueInProgram })+]
+                        [$({
+                            $TraitVariant
+                            ValueInProgram<TypeNonGeneric = <$VariantType as Type>::NonGeneric>
+                        })+]
                         macro_bang { define_value_to_program! }
                         prepend {
                             $vis enum ValueMaybeFromInputOfTraitTypesToProgram
+                            TypeNonGeneric[TraitTypesNonGeneric]
                             from_input {
                                 <'a>
                                 __FromInput(ValueFromInputOfTraitMaybeSizedToProgram<'a, $TraitName>)
@@ -1041,10 +1068,14 @@ macro_rules! define {
                 }
                 {
                     ident_list! {
-                        [$({ $TraitVariant ValueInProgramSized })+]
+                        [$({
+                            $TraitVariant
+                            ValueInProgramSized<TypeNonGeneric = <$VariantType as TypeSized>::NonGenericSized>
+                        })+]
                         macro_bang { define_value_to_program! }
                         prepend {
                             $vis enum ValueMaybeFromInputOfTraitTypesToProgram
+                            TypeNonGeneric[TraitTypesNonGeneric]
                             from_input {
                                 <'a>
                                 __FromInput(ValueFromInputOfTraitToProgram<'a, $TraitName>)
@@ -1064,8 +1095,8 @@ macro_rules! define {
                 ) ->
                     expand_if_else! {
                         [$($TraitNameForSized)?] // missing $TraitNameForSized means $TraitName is Sized
-                        {impl use<'_> + ValueInProgram}
-                        {impl use<'_> + ValueInProgramSized}
+                        {impl use<'_> + ValueInProgram<TypeNonGeneric = TraitTypesNonGeneric>}
+                        {impl use<'_> + ValueInProgramSized<TypeNonGeneric = TraitTypesNonGeneric>}
                     }
                 {
                     expand_if_else! {
@@ -1084,7 +1115,7 @@ macro_rules! define {
                                         unreachable!()
                                     };
                                     this.value_to_program(ty, ctx)
-                                }) as Box<dyn ErasedValueInProgram>
+                                }) as Box<dyn ErasedValueInProgram<ErasedTypeNonGeneric = _>>
                             ),
                             )+
                         }}
@@ -1102,7 +1133,7 @@ macro_rules! define {
                                         unreachable!()
                                     };
                                     this.value_sized_to_program(ty, ctx)
-                                }) as Box<dyn ErasedValueInProgramSized>
+                                }) as Box<dyn ErasedValueInProgramSized<ErasedTypeNonGeneric = _>>
                             ),
                             )+
                         }}
@@ -1176,7 +1207,7 @@ macro_rules! define {
                     &'a self,
                     ty: &'a <Self::Type as Type>::TypeToProgram<'b>,
                     ctx: ProgramContext<'_, '_>,
-                ) -> impl use<'a, 'b> + ValueInProgram {
+                ) -> impl use<'a, 'b> + ValueInProgram<TypeNonGeneric = TraitTypesNonGeneric> {
                     self.impl_to_program(ty, ctx)
                 }
             }
@@ -1234,7 +1265,7 @@ macro_rules! define {
                     &'a self,
                     _: &'a <Self::Type as Type>::TypeToProgram<'b>,
                     _: ProgramContext<'_, '_>,
-                ) -> impl use<'a, 'b> + ValueInProgram {
+                ) -> impl use<'a, 'b> + ValueInProgram<TypeNonGeneric = TraitTypesNonGeneric> {
                     self.value_not_from_input_to_program()
                 }
             }
@@ -1243,10 +1274,14 @@ macro_rules! define {
                 [$($TraitNameForSized)?] // missing $TraitNameForSized means $TraitName is Sized
                 {
                     ident_list! {
-                        [$({ $TraitVariant ValueInProgram })+]
+                        [$({
+                            $TraitVariant
+                            ValueInProgram<TypeNonGeneric = <$VariantType as Type>::NonGeneric>
+                        })+]
                         macro_bang { define_value_to_program! }
                         prepend {
                             $vis enum ValueNotFromInputOfTraitTypesNonGenericToProgram
+                            TypeNonGeneric[TraitTypesNonGeneric]
                         }
                         append { TraitNameForTrace $TraitName }
                     }
@@ -1261,13 +1296,13 @@ macro_rules! define {
                         Self::$TraitVariant(val) => val.is_unreachable(),
                     )+}
                 }
-                fn value_not_from_input_to_program(&self) -> impl ValueInProgram {
+                fn value_not_from_input_to_program(&self) -> impl ValueInProgram<TypeNonGeneric = TraitTypesNonGeneric> {
                     expand_if_else! {
                         [$($TraitNameForSized)?] // missing $TraitNameForSized means $TraitName is Sized
                         {
                             match self {$(
                                 Self::$TraitVariant(val) => ValueNotFromInputOfTraitTypesNonGenericToProgram::$TraitVariant(
-                                    Box::new(val.value_not_from_input_to_program()) as Box<dyn ErasedValueInProgram>
+                                    Box::new(val.value_not_from_input_to_program()) as Box<dyn ErasedValueInProgram<ErasedTypeNonGeneric = _>>
                                 ),
                             )+}
                         }
@@ -1302,7 +1337,7 @@ macro_rules! define {
                         &'a self,
                         ty: &'a <Self::Type as Type>::TypeToProgram<'b>,
                         ctx: ProgramContext<'_, '_>,
-                    ) -> impl use<'a, 'b> + ValueInProgramSized {
+                    ) -> impl use<'a, 'b> + ValueInProgramSized<TypeNonGeneric = TraitTypesNonGeneric> {
                         self.impl_to_program(ty, ctx)
                     }
                 }
@@ -1313,14 +1348,14 @@ macro_rules! define {
                 }
                 impl ValueNotFromInputSized for ValueNotFromInputOfTraitTypesNonGeneric {
                     type TypeNonGenericSized = Self::TypeNonGeneric;
-                    fn value_not_from_input_sized_to_program(&self) -> impl ValueInProgramSized {
+                    fn value_not_from_input_sized_to_program(&self) -> impl ValueInProgramSized<TypeNonGeneric = TraitTypesNonGeneric> {
                         match self {$(
                             Self::$TraitVariant(val) => {
                                 let val = val.value_not_from_input_sized_to_program();
                                 let ty = val.ty().into_token_stream2();
                                 let expr = val.to_expr().into_token_stream2();
                                 let serde = val.to_serde_expr().into_token_stream2();
-                                ValueNotFromInputSizedToProgram { ty, expr, serde }
+                                ValueNotFromInputSizedToProgram { ty, expr, serde, _tng: core::marker::PhantomData }
                             },
                         )+}
                     }

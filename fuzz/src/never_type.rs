@@ -14,6 +14,7 @@ use crate::{
         Value, ValueInProgramSized, ValueNotFromInput, ValueNotFromInputSized,
         ValueNotFromInputSizedToProgram, ValueSized,
         impl_pointer_value_not_from_input_to_into_tokens, impl_pointer_value_to_program,
+        impl_value_sized_to_program_not_from_input,
     },
 };
 
@@ -120,13 +121,7 @@ impl<T: DefineNeverType> Value for PanicAsNever<T> {
 
 impl<T: DefineNeverType> ValueSized for PanicAsNever<T> {
     type TypeSized = Self::Type;
-    fn value_sized_to_program<'a, 'b>(
-        &'a self,
-        _: &'a <Self::Type as Type>::TypeToProgram<'b>,
-        _: ProgramContext<'_, '_>,
-    ) -> impl use<'a, 'b, T> + ValueInProgramSized {
-        self.value_not_from_input_sized_to_program()
-    }
+    impl_value_sized_to_program_not_from_input! {T}
 }
 
 impl<T: DefineNeverType> ValueNotFromInput for PanicAsNever<T> {
@@ -141,7 +136,9 @@ impl<T: DefineNeverType> ValueNotFromInput for PanicAsNever<T> {
 
 impl<T: DefineNeverType> ValueNotFromInputSized for PanicAsNever<T> {
     type TypeNonGenericSized = Self::Type;
-    fn value_not_from_input_sized_to_program(&self) -> impl ValueInProgramSized {
+    fn value_not_from_input_sized_to_program(
+        &self,
+    ) -> impl ValueInProgramSized<TypeNonGeneric = Self::TypeNonGenericSized> {
         let paren_panic_args = self.0.paren_panic_args();
         let ty = self.0.ty();
         let ty2 = self.0.ty();

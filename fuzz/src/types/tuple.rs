@@ -182,13 +182,18 @@ impl<T: ValueInProgramSized> ValueInProgram for CJsonTupleValueToProgram<T> {
         quote!( (#ts) )
     }
 
+    type TypeNonGeneric = CJsonTuple<T::TypeNonGeneric>;
+
     fn generate_sample_inputs(
         &self,
+        CJsonTuple(tys): &Self::TypeNonGeneric,
         mut g: crate::program::GeneratingSampleInputs<'_>,
     ) -> mutatis::Result<()> {
+        assert_eq!(tys.len(), self.0.len());
         self.0
             .iter()
-            .map(|v| v.generate_sample_inputs(g.as_mut()))
+            .zip(tys)
+            .map(|(v, ty)| v.generate_sample_inputs(ty, g.as_mut()))
             .collect::<Result<_, _>>()
     }
 }
@@ -209,7 +214,8 @@ impl<V: ValueSized> ValueSized for CJsonTuple<V> {
         &'a self,
         ty: &'a <Self::Type as Type>::TypeToProgram<'b>,
         mut ctx: ProgramContext<'_, '_>,
-    ) -> impl use<'a, 'b, V> + ValueInProgramSized {
+    ) -> impl use<'a, 'b, V> + ValueInProgramSized<TypeNonGeneric = <Self::Type as Type>::NonGeneric>
+    {
         CJsonTupleValueToProgram(
             self.0
                 .iter()
@@ -229,7 +235,9 @@ impl<V: ValueNotFromInputSized> ValueNotFromInput for CJsonTuple<V> {
 }
 impl<V: ValueNotFromInputSized> ValueNotFromInputSized for CJsonTuple<V> {
     type TypeNonGenericSized = Self::TypeNonGeneric;
-    fn value_not_from_input_sized_to_program(&self) -> impl ValueInProgramSized {
+    fn value_not_from_input_sized_to_program(
+        &self,
+    ) -> impl ValueInProgramSized<TypeNonGeneric = Self::TypeNonGenericSized> {
         CJsonTupleValueToProgram(
             self.0
                 .iter()
@@ -283,13 +291,16 @@ impl<T1: ValueInProgramSized, T2: ValueInProgramSized> ValueInProgram
         quote!( (#a, #b,) )
     }
 
+    type TypeNonGeneric = Tuple<(T1::TypeNonGeneric, T2::TypeNonGeneric)>;
+
     fn generate_sample_inputs(
         &self,
+        Tuple((ty_a, ty_b)): &Self::TypeNonGeneric,
         mut g: crate::program::GeneratingSampleInputs<'_>,
     ) -> mutatis::Result<()> {
         let Self((a, b)) = self;
-        () = a.generate_sample_inputs(g.as_mut())?;
-        () = b.generate_sample_inputs(g.as_mut())?;
+        () = a.generate_sample_inputs(ty_a, g.as_mut())?;
+        () = b.generate_sample_inputs(ty_b, g.as_mut())?;
         Ok(())
     }
 }
@@ -407,7 +418,8 @@ impl<T1: ValueSized, T2: ValueSized> ValueSized for Tuple<(T1, T2)> {
         &'a self,
         ty: &'a <Self::Type as Type>::TypeToProgram<'b>,
         mut ctx: ProgramContext<'_, '_>,
-    ) -> impl use<'a, 'b, T1, T2> + ValueInProgramSized {
+    ) -> impl use<'a, 'b, T1, T2> + ValueInProgramSized<TypeNonGeneric = <Self::Type as Type>::NonGeneric>
+    {
         let Self((a, b)) = self;
         let a = a.value_sized_to_program(&ty.0.0, ctx.as_mut());
         let b = b.value_sized_to_program(&ty.0.1, ctx.as_mut());
@@ -427,7 +439,9 @@ impl<T1: ValueNotFromInputSized, T2: ValueNotFromInputSized> ValueNotFromInputSi
     for Tuple<(T1, T2)>
 {
     type TypeNonGenericSized = Self::TypeNonGeneric;
-    fn value_not_from_input_sized_to_program(&self) -> impl ValueInProgramSized {
+    fn value_not_from_input_sized_to_program(
+        &self,
+    ) -> impl ValueInProgramSized<TypeNonGeneric = Self::TypeNonGenericSized> {
         let Self((a, b)) = self;
         let a = a.value_not_from_input_sized_to_program();
         let b = b.value_not_from_input_sized_to_program();

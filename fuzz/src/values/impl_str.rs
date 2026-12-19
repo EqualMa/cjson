@@ -69,8 +69,10 @@ impl<'a> ValueInProgram for ValueOfStrToProgram<'a> {
         self.to_expr_of_ref()
     }
 
+    type TypeNonGeneric = TypeOfStr;
     fn generate_sample_inputs(
         &self,
+        TypeOfStr: &Self::TypeNonGeneric,
         _: crate::program::GeneratingSampleInputs<'_>,
     ) -> mutatis::Result<()> {
         Ok(())
@@ -111,7 +113,7 @@ impl Value for ValueOfStr {
         &'a self,
         _: &'a <Self::Type as Type>::TypeToProgram<'b>,
         _: ProgramContext<'_, '_>,
-    ) -> impl use<'a, 'b> + ValueInProgram {
+    ) -> impl use<'a, 'b> + ValueInProgram<TypeNonGeneric = Self::Type> {
         self.value_not_from_input_to_program()
     }
 }
@@ -123,7 +125,9 @@ impl ValueNotFromInput for ValueOfStr {
         false
     }
 
-    fn value_not_from_input_to_program(&self) -> impl ValueInProgram {
+    fn value_not_from_input_to_program(
+        &self,
+    ) -> impl ValueInProgram<TypeNonGeneric = Self::TypeNonGeneric> {
         ValueOfStrToProgram(&self.0)
     }
 }
@@ -170,8 +174,11 @@ impl ValueInProgram for StringToProgram<'_> {
         Literal::string(self.0)
     }
 
+    type TypeNonGeneric = TypeOfString;
+
     fn generate_sample_inputs(
         &self,
+        TypeOfString: &Self::TypeNonGeneric,
         _: crate::program::GeneratingSampleInputs<'_>,
     ) -> mutatis::Result<()> {
         #[cfg(trace_fuzz_mutate)]
@@ -236,7 +243,9 @@ impl ValueNotFromInput for String {
 
 impl ValueNotFromInputSized for String {
     type TypeNonGenericSized = TypeOfString;
-    fn value_not_from_input_sized_to_program(&self) -> impl ValueInProgramSized {
+    fn value_not_from_input_sized_to_program(
+        &self,
+    ) -> impl ValueInProgramSized<TypeNonGeneric = Self::TypeNonGenericSized> {
         StringToProgram(self)
     }
 }

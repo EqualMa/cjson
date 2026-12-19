@@ -34,18 +34,17 @@ impl_mutate_for_simple_enum!({
     type_generics![V];
 });
 
-pub(crate) enum ValueToProgram<T: ToTokens, TIP: TypeInProgram, VN> {
+pub(crate) enum ValueToProgram<T: ToTokens, VN> {
     FromInput {
         /// The type of the value, not the input
         ty: T,
-        ty_to_program: TIP,
         arg: DefinedArgument,
     },
     NotFromInput(VN),
 }
 
-impl<T: ToTokens, TIP: TypeInProgram, VN: ValueInProgram> ValueInProgram
-    for ValueToProgram<T, TIP, VN>
+impl<T: ToTokens, VN: ValueInProgram<TypeNonGeneric = TNG>, TNG: TypeNonGeneric> ValueInProgram
+    for ValueToProgram<T, VN>
 {
     fn ty(&self) -> impl IntoTokens {
         match self {
@@ -119,30 +118,27 @@ impl<T: ToTokens, TIP: TypeInProgram, VN: ValueInProgram> ValueInProgram
         }
     }
 
+    type TypeNonGeneric = VN::TypeNonGeneric;
+
     fn generate_sample_inputs(
         &self,
+        ty: &Self::TypeNonGeneric,
         mut g: crate::program::GeneratingSampleInputs<'_>,
     ) -> mutatis::Result<()> {
         match self {
-            ValueToProgram::FromInput {
-                ty: _,
-                arg,
-                ty_to_program,
-            } => {
-                let ty = ty_to_program.generate_sample_inputs(g.as_mut())?;
-
-                let ty_input: <TIP::TypeNonGeneric as TypeNonGeneric>::TopLevelInputTypeNonGeneric =
-                    <TIP::TypeNonGeneric as Type>::type_into_top_level_input(ty.as_ref());
+            ValueToProgram::FromInput { arg, .. } => {
+                let ty_input: <TNG as TypeNonGeneric>::TopLevelInputTypeNonGeneric =
+                    <TNG as Type>::type_into_top_level_input(ty);
 
                 g.generate_sample_argument(arg.index(), &ty_input)
             }
-            ValueToProgram::NotFromInput(value) => value.generate_sample_inputs(g),
+            ValueToProgram::NotFromInput(value) => value.generate_sample_inputs(ty, g),
         }
     }
 }
 
-impl<T: ToTokens, TIP: TypeInProgram, VN: ValueInProgramSized> ValueInProgramSized
-    for ValueToProgram<T, TIP, VN>
+impl<T: ToTokens, VN: ValueInProgramSized<TypeNonGeneric = TNG>, TNG: TypeNonGeneric>
+    ValueInProgramSized for ValueToProgram<T, VN>
 {
     fn to_expr(&self) -> impl IntoTokens {
         match self {
@@ -205,21 +201,17 @@ impl<V: Value> Value for ValueTopLevelMaybeFromInput<V> {
         &'a self,
         ty: &'a <Self::Type as Type>::TypeToProgram<'b>,
         mut ctx: ProgramContext<'_, '_>,
-    ) -> impl use<'a, 'b, V> + ValueInProgram {
+    ) -> impl use<'a, 'b, V> + ValueInProgram<TypeNonGeneric = <Self::Type as Type>::NonGeneric>
+    {
         match self {
             ValueTopLevelMaybeFromInput::TopLevelFromInput(v) => {
-                let ty_to_program = MyCow::Borrowed(ty);
                 let ty = ty.to_ty().into_token_stream2();
                 let ref_ty = &ty;
                 let ty_input = quote!( <#ref_ty as ::cjson_fuzz_tests::TypeFromInput>::InputType );
 
                 let arg = ctx.define_arg(ty_input.into_token_stream2());
 
-                ValueToProgram::FromInput {
-                    ty,
-                    arg,
-                    ty_to_program,
-                }
+                ValueToProgram::FromInput { ty, arg }
             }
             ValueTopLevelMaybeFromInput::TopLevelNotFromInput(v) => {
                 ValueToProgram::NotFromInput(V::value_to_program(v, ty, ctx))
@@ -234,18 +226,14 @@ impl<V: ValueSized> ValueSized for ValueTopLevelMaybeFromInput<V> {
         &'a self,
         ty: &'a <Self::Type as Type>::TypeToProgram<'b>,
         mut ctx: ProgramContext<'_, '_>,
-    ) -> impl use<'a, 'b, V> + ValueInProgramSized {
+    ) -> impl use<'a, 'b, V> + ValueInProgramSized<TypeNonGeneric = <Self::TypeSized as Type>::NonGeneric>
+    {
         match self {
             ValueTopLevelMaybeFromInput::TopLevelFromInput(v) => {
-                let ty_to_program = MyCow::Borrowed(ty);
                 // TODO: we assume V::TypeSized is its input type
                 let ty = ty.to_ty().into_token_stream2();
                 let arg = ctx.define_arg(ty.clone());
-                ValueToProgram::FromInput {
-                    ty,
-                    arg,
-                    ty_to_program,
-                }
+                ValueToProgram::FromInput { ty, arg }
             }
             ValueTopLevelMaybeFromInput::TopLevelNotFromInput(v) => {
                 ValueToProgram::NotFromInput(V::value_sized_to_program(v, ty, ctx))

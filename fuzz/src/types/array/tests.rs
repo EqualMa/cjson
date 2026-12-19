@@ -1,18 +1,23 @@
+use mutatis::Session;
 use typed_quote::{IntoTokens, quote};
 
 use crate::{
+    default_mutator::Limit,
     generic_type::GenericType,
     program::{NameLowercase, ProgramContextOwned},
     traits::{IntoJsonKeyColonValue, Trait},
-    types::Type,
+    types::{Type, TypeInProgram},
+    utils::mutate::session_just_generate,
     value_from_input::ValueFromInputOfTrait,
-    values::{Value, ValueSized},
+    values::{Value, ValueInProgram, ValueSized},
 };
 
 use super::ValueOfArrayTopLevelNotFromInput;
 
 type TyItem = <IntoJsonKeyColonValue as Trait>::Types;
 type ValItem = <<IntoJsonKeyColonValue as Trait>::Types as Type>::ValueMaybeFromInput;
+
+const LIMIT: usize = 1024;
 
 #[test]
 fn array_of_generic_type() {
@@ -31,7 +36,8 @@ fn array_of_generic_type() {
     let ty_to_program = ty.type_to_program(ctx.as_mut());
     let val_to_program = val.value_sized_to_program(&ty_to_program, ctx.as_mut());
 
-    let fn_sig = ctx.finish().to_fn_sig().into_token_stream2();
+    let ctx = ctx.finish();
+    let fn_sig = ctx.to_fn_sig().into_token_stream2();
 
     let expected = quote!(
         <Ttest0I0 : ::cjson::ser::IntoJsonKeyColonValue + ::serde_core::Serialize,>
@@ -42,4 +48,17 @@ fn array_of_generic_type() {
         fn_sig.to_string(),
         expected.into_token_stream2().to_string()
     );
+
+    let mut session = Session::new().seed(0);
+
+    let sample_inputs = session_just_generate(&mut session, |cx| {
+        ctx.sample_inputs(&mut Limit::new(LIMIT), cx, |mut g| {
+            let ty = ty_to_program.generate_sample_inputs(g.as_mut())?;
+            let ty = ty.into_owned();
+            val_to_program.generate_sample_inputs(&ty, g)
+        })
+    })
+    .unwrap();
+
+    // eprintln!()
 }

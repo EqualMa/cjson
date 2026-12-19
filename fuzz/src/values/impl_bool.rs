@@ -81,7 +81,9 @@ impl ValueNotFromInput for bool {
 }
 impl ValueNotFromInputSized for bool {
     type TypeNonGenericSized = Self::TypeNonGeneric;
-    fn value_not_from_input_sized_to_program(&self) -> impl ValueInProgramSized {
+    fn value_not_from_input_sized_to_program(
+        &self,
+    ) -> impl ValueInProgramSized<TypeNonGeneric = Self::TypeNonGenericSized> {
         let ts = if *self {
             quote!(true).as_ident()
         } else {
