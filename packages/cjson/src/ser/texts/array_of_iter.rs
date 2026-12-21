@@ -134,7 +134,8 @@ impl<I: Iterator<Item: traits::Text>> IterTextChunk for Chunks<I> {
             Inner::Finished => return (0, Some(0)),
         };
 
-        (SizeHint(iter.size_hint()) * 2 + 1).0
+        let lower = iter.size_hint().0 * 2 + 1;
+        (lower, None)
     }
 }
 
@@ -182,10 +183,10 @@ impl<I: Iterator<Item: traits::Text>> traits::IntoTextChunks for ArrayOfIter<I> 
         if let Some(first) = items.next() {
             w.try_consume_text_chunk("[")?;
             first.try_write_into(w)?;
-            items.try_for_each(|text| {
+            () = items.try_for_each(|text| {
                 w.try_consume_text_chunk(",")?;
                 text.try_write_into(w)
-            });
+            })?;
             w.try_consume_text_chunk("]")
         } else {
             w.try_consume_text_chunk(const { super::Value::EMPTY_ARRAY.inner() })
