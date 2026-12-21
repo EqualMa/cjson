@@ -10,7 +10,9 @@ extern crate std;
 pub mod ser;
 pub mod values;
 
+#[cfg(feature = "proc-macro")]
 pub use ::cjson_proc_macro::{IntoAndToJson, IntoJson, ToJson};
+
 pub use ser::{IntoJson, ToJson};
 
 #[macro_export]
