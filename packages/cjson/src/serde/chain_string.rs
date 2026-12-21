@@ -1,6 +1,5 @@
-use core::fmt::Display;
+use core::fmt::{self, Display};
 
-use alloc::fmt;
 use serde::{Serialize, Serializer, ser::Impossible};
 
 use crate::values::ChainString;
@@ -184,5 +183,12 @@ impl<'a, 'b> Serializer for FmtOnlyStr<'a, 'b> {
         _len: usize,
     ) -> Result<Self::SerializeStructVariant, Self::Error> {
         Err(fmt::Error)
+    }
+
+    fn collect_str<T>(self, value: &T) -> Result<Self::Ok, Self::Error>
+    where
+        T: ?Sized + Display,
+    {
+        value.fmt(self.0)
     }
 }

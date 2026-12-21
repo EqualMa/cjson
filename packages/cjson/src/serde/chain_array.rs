@@ -183,6 +183,13 @@ impl<S: SerializeSeq> Serializer for SerArray<'_, S> {
     ) -> Result<Self::SerializeStructVariant, Self::Error> {
         err("struct variant")
     }
+
+    fn collect_str<T>(self, _: &T) -> Result<Self::Ok, Self::Error>
+    where
+        T: ?Sized + fmt::Display,
+    {
+        err("collected strings")
+    }
 }
 
 impl<S: SerializeSeq> SerializeSeq for SerArray<'_, S> {

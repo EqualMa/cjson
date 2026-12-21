@@ -206,6 +206,13 @@ impl<S: Serializer> Serializer for SerObjectOfIter<S> {
     ) -> Result<Self::SerializeStructVariant, Self::Error> {
         err("struct variant")
     }
+
+    fn collect_str<T>(self, _: &T) -> Result<Self::Ok, Self::Error>
+    where
+        T: ?Sized + Display,
+    {
+        err("collected strings")
+    }
 }
 
 pub struct SerializeSeqAsMap<M: SerializeMap>(M);
@@ -448,6 +455,13 @@ impl<'a, M: SerializeMap> Serializer for SerializeElementsAsEntries<'a, M> {
         _len: usize,
     ) -> Result<Self::SerializeStructVariant, Self::Error> {
         err("struct variant")
+    }
+
+    fn collect_str<T>(self, value: &T) -> Result<Self::Ok, Self::Error>
+    where
+        T: ?Sized + Display,
+    {
+        err("collected strings")
     }
 }
 
