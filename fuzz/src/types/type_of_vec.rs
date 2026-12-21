@@ -111,7 +111,7 @@ impl<T: TypeInProgram, V: ValueInProgramSized> ValueInProgram for ValueOfVecToPr
             quote!(Vec::<::serde_json::Value>::new()).into_token_stream2()
         } else {
             let values = IterTokens(self.values.iter().map(|v| {
-                let v = V::to_serde_expr(v);
+                let v = V::to_serde_json_value_expr(v);
                 quote!(#v ,)
             }));
             quote!(vec![#values]).into_token_stream2()
