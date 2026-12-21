@@ -21,6 +21,7 @@ impl IntoTextChunks for Comma {
         IterNonLending(iter::once(self))
     }
 
+    #[cfg(feature = "alloc")]
     fn _private_into_text_chunks_vec(self) -> alloc::vec::Vec<u8> {
         alloc::vec![b',']
     }

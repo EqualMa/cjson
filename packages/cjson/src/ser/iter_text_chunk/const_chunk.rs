@@ -1,5 +1,6 @@
 use core::marker::PhantomData;
 
+#[cfg(feature = "alloc")]
 use alloc::vec::Vec;
 
 use super::{ConstChunk, HasConstChunk, IterTextChunk};
@@ -37,7 +38,8 @@ impl<T: ?Sized + HasConstChunk> IterTextChunk for ConstChunk<T> {
         }
     }
 
-    fn _private_collect_into_vec(self) -> ::alloc::vec::Vec<u8> {
+    #[cfg(feature = "alloc")]
+    fn _private_collect_into_vec(self) -> Vec<u8> {
         match self.0 {
             Inner::Init(PhantomData::<_>) => const { T::CHUNK.as_bytes() }.to_vec(),
             Inner::End => Vec::new(),
