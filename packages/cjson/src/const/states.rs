@@ -34,6 +34,7 @@ define_then!(
     ThenValue::json_value,
     ThenItemsAfterItem::json_items_after_item,
     ThenItemsAfterArrayStartBeforeItem::json_items_after_array_start_before_item,
+    ThenItemsBetweenBrackets::json_items_between_brackets,
     ThenKvsAfterFieldValue::json_kvs_after_field_value,
     ThenKvsAfterObjectStartBeforeKv::json_kvs_after_object_start_before_kv,
     ThenLeftBracket::left_bracket,

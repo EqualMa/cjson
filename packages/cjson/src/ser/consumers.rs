@@ -603,6 +603,19 @@ define_traits!({
         <Self::InitialConsumer as CONSUME_JSON>::Writer
     ];
 
+    type ConsumeJsonItemsBetweenBrackets: CONSUME_JSON_CHUNKS<
+            K,
+            InitialConsumer = Self::InitialConsumer,
+            CurrentState = states::ThenItemsBetweenBrackets<Self::CurrentState>,
+        >;
+    fn json_items_between_brackets<V: IntoJson<JsonKind = json_kinds::Array>>(
+        self,
+        v: V,
+    ) -> Output![
+        Self::ConsumeJsonItemsBetweenBrackets,
+        <Self::InitialConsumer as CONSUME_JSON>::Writer
+    ];
+
     type ConsumeJsonKvsAfterObjectStartBeforeKv: CONSUME_JSON_CHUNKS<
             K,
             InitialConsumer = Self::InitialConsumer,
@@ -1353,6 +1366,21 @@ impl_many!({
                         ConsumeArrayItemsPrependCommaIfNotEmpty(
                             self.0.as_mut_x_consume_text_chunk(),
                         )
+                    ));
+                    last_expr!(CONSUME(self.0, PhantomData))
+                })
+            }
+
+            type ConsumeJsonItemsBetweenBrackets =
+                CONSUME<W, InitialConsumer, states::ThenItemsBetweenBrackets<S>, OC>;
+            fn json_items_between_brackets<V: IntoJson<JsonKind = json_kinds::Array>>(
+                mut self,
+                v: V,
+            ) -> Output![Self::ConsumeJsonItemsBetweenBrackets, W] {
+                const { _ = states::ThenItemsBetweenBrackets::<S>::STATE }
+                de_async_move!(async move {
+                    let Consumed { .. } = await_try!(v.json_provide_into_x(
+                        consume_content::ConsumeArrayItems(self.0.as_mut_x_consume_text_chunk(),)
                     ));
                     last_expr!(CONSUME(self.0, PhantomData))
                 })

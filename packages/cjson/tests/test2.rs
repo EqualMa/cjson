@@ -197,3 +197,12 @@ fn test3<const V: u8>() {
         json_string!(("0"), ("1"), "23", ("45"), ("67")),
     );
 }
+
+#[test]
+fn test4() {
+    let items = [1i32, 2];
+    assert_json!(r#"[1,2]"#, [..(items)]);
+    assert_json!(r#"{"arr":[1,2]}"#, {
+        "arr" = [..(items)];
+    });
+}

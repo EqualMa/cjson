@@ -22,6 +22,7 @@ pub mod state_then_runtime {
     pub use crate::r#const::states::{
         ThenItemsAfterArrayStartBeforeItem as json_items_after_array_start_before_item,
         ThenItemsAfterItem as json_items_after_item,
+        ThenItemsBetweenBrackets as json_items_between_brackets,
         ThenKvsAfterFieldValue as json_kvs_after_field_value,
         ThenKvsAfterObjectStartBeforeKv as json_kvs_after_object_start_before_kv,
         ThenStringFragment as json_string_fragment, ThenValue as json_value,
