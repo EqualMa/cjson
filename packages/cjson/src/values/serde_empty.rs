@@ -15,6 +15,7 @@ impl From<EmptyArray> for super::EmptyArray {
 }
 
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct EmptyObject {}
 
 impl From<super::EmptyObject> for EmptyObject {
