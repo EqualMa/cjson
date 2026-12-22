@@ -150,6 +150,11 @@ impl ToJsonByCopyIntoJson for EmptyObject {}
 pub struct ChainString<A, B>(pub A, pub B);
 #[derive(Debug, Clone, Copy)]
 pub struct ChainArray<A, B>(pub A, pub B);
+/// When the `serde` feature is enabled,
+/// only [`serde::Serialize`] is derived.
+/// It is implemented with `#[serde(flatten)]`,
+/// which uses serde’s internal buffering,
+/// and does not support i128 or u128 as enum variant fields.
 #[derive(Debug, Clone, Copy)]
 pub struct ChainObject<A, B>(pub A, pub B);
 
