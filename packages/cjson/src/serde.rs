@@ -123,24 +123,30 @@ impl<A: Serialize, B: Serialize> Serialize for crate::values::ChainArray<A, B> {
     }
 }
 
-#[cfg(feature = "alloc")]
-mod chain_object;
+#[derive(Serialize)]
+pub(crate) struct ChainObject<A, B> {
+    #[serde(flatten)]
+    a: A,
+    #[serde(flatten)]
+    b: B,
+}
 
-#[cfg(feature = "alloc")]
-impl<A: Serialize, B: Serialize> Serialize for crate::values::ChainObject<A, B> {
+impl<A, B> Serialize for crate::values::ChainObject<A, B>
+where
+    A: Serialize,
+    B: Serialize,
+{
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where
         S: Serializer,
     {
-        use serde::ser::SerializeMap as _;
-
-        use self::chain_object::SerObject;
-
-        let mut ss = serializer.serialize_map(None)?;
-        self.0.serialize(SerObject(&mut ss))?;
-        self.1.serialize(SerObject(&mut ss))?;
-
-        ss.end()
+        <ChainObject<&A, &B> as Serialize>::serialize(
+            &ChainObject {
+                a: &self.0,
+                b: &self.1,
+            },
+            serializer,
+        )
     }
 }
 
