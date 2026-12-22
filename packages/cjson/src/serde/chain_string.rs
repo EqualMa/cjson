@@ -23,7 +23,10 @@ impl<'a, A: Serialize, B: Serialize, E: ser::Error> Display for SerChainString<'
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         let Self { s, error } = *self;
 
-        debug_assert!(error.borrow().is_none());
+        if error.borrow().is_some() {
+            // previous call of SerChainString::fmt has errored.
+            return Ok(());
+        }
 
         match impl_fmt(s, f) {
             Ok(()) => Ok(()),
