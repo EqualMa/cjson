@@ -457,6 +457,32 @@ impl State {
         }
     }
 
+    pub const fn json_kvs_between_braces(self) -> State {
+        match self.0 {
+            StateInner::Init => panic!(),
+            StateInner::Intermediate(Intermediate { stack, state }) => match state {
+                AfterObjectStart => Self(StateInner::Intermediate(Intermediate {
+                    stack,
+                    state: AfterObjectStartOrFieldValue,
+                })),
+                InString => panic!(),
+                AfterArrayStart => panic!(),
+                AfterArrayItem => panic!(),
+                AfterArrayComma => panic!(),
+                AfterArrayStartOrComma => panic!(),
+                AfterArrayStartOrItem => panic!(),
+                InObjectFieldName => panic!(),
+                AfterObjectFieldName => panic!(),
+                AfterObjectFieldColon => panic!(),
+                AfterObjectFieldValue => panic!(),
+                AfterObjectComma => panic!(),
+                AfterObjectStartOrComma => panic!(),
+                AfterObjectStartOrFieldValue => panic!(),
+            },
+            StateInner::Eof(_) => panic!(),
+        }
+    }
+
     pub(crate) const fn copied(&self) -> Self {
         Self(match &self.0 {
             StateInner::Init => StateInner::Init,

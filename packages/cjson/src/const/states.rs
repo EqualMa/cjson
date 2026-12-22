@@ -37,6 +37,7 @@ define_then!(
     ThenItemsBetweenBrackets::json_items_between_brackets,
     ThenKvsAfterFieldValue::json_kvs_after_field_value,
     ThenKvsAfterObjectStartBeforeKv::json_kvs_after_object_start_before_kv,
+    ThenKvsBetweenBraces::json_kvs_between_braces,
     ThenLeftBracket::left_bracket,
     ThenLeftBrace::left_brace,
     ThenDoubleQuote::double_quote,

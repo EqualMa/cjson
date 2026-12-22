@@ -25,6 +25,7 @@ pub mod state_then_runtime {
         ThenItemsBetweenBrackets as json_items_between_brackets,
         ThenKvsAfterFieldValue as json_kvs_after_field_value,
         ThenKvsAfterObjectStartBeforeKv as json_kvs_after_object_start_before_kv,
+        ThenKvsBetweenBraces as json_kvs_between_braces,
         ThenStringFragment as json_string_fragment, ThenValue as json_value,
     };
 }

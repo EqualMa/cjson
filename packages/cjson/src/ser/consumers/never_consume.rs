@@ -117,6 +117,14 @@ impl_many!({
             never_future!(match self.0 {})
         }
 
+        type ConsumeJsonKvsBetweenBraces = NeverConsume<INITIAL, states::ThenKvsBetweenBraces<S>>;
+        fn json_kvs_between_braces<V: IntoJson<JsonKind = json_kinds::Object>>(
+            self,
+            _: V,
+        ) -> Output![Self::ConsumeJsonKvsBetweenBraces, INITIAL::Writer] {
+            never_future!(match self.0 {})
+        }
+
         type ConsumeJsonStringFragment = NeverConsume<INITIAL, states::ThenStringFragment<S>>;
         fn json_string_fragment<V: IntoJson<JsonKind = json_kinds::JsonString>>(
             self,

@@ -642,6 +642,19 @@ define_traits!({
         <Self::InitialConsumer as CONSUME_JSON>::Writer
     ];
 
+    type ConsumeJsonKvsBetweenBraces: CONSUME_JSON_CHUNKS<
+            K,
+            InitialConsumer = Self::InitialConsumer,
+            CurrentState = states::ThenKvsBetweenBraces<Self::CurrentState>,
+        >;
+    fn json_kvs_between_braces<V: IntoJson<JsonKind = json_kinds::Object>>(
+        self,
+        v: V,
+    ) -> Output![
+        Self::ConsumeJsonKvsBetweenBraces,
+        <Self::InitialConsumer as CONSUME_JSON>::Writer
+    ];
+
     type ConsumeJsonStringFragment: CONSUME_JSON_CHUNKS<
             K,
             InitialConsumer = Self::InitialConsumer,
@@ -1413,6 +1426,21 @@ impl_many!({
                         ConsumeObjectKvsPrependCommaIfNotEmpty(
                             self.0.as_mut_x_consume_text_chunk()
                         ),
+                    ));
+                    last_expr!(CONSUME(self.0, PhantomData))
+                })
+            }
+
+            type ConsumeJsonKvsBetweenBraces =
+                CONSUME<W, InitialConsumer, states::ThenKvsBetweenBraces<S>, OC>;
+            fn json_kvs_between_braces<V: IntoJson<JsonKind = json_kinds::Object>>(
+                mut self,
+                v: V,
+            ) -> Output![Self::ConsumeJsonKvsBetweenBraces, W] {
+                const { _ = states::ThenKvsBetweenBraces::<S>::STATE }
+                de_async_move!(async move {
+                    let Consumed { .. } = await_try!(v.json_provide_into_x(
+                        consume_content::ConsumeObjectKvs(self.0.as_mut_x_consume_text_chunk()),
                     ));
                     last_expr!(CONSUME(self.0, PhantomData))
                 })

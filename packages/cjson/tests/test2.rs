@@ -205,4 +205,14 @@ fn test4() {
     assert_json!(r#"{"arr":[1,2]}"#, {
         "arr" = [..(items)];
     });
+
+    let obj = ObjectOfIter([("a", 1i32)]);
+    assert_json!(r#"{"obj":{"a":1}}"#, {
+        "obj" = { ..(obj) };
+    });
+
+    let s = "hello";
+    assert_json!(r#"{"s":"hello"}"#, {
+        "s" = json_string!((s));
+    });
 }
