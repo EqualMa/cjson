@@ -157,7 +157,18 @@ impl<A: Serialize, B: Serialize> Serialize for crate::values::ChainString<A, B> 
     where
         S: Serializer,
     {
-        serializer.collect_str(&self::chain_string::SerChainString(self))
+        let mut error = Default::default();
+        let out =
+            serializer.collect_str(&self::chain_string::SerChainString::<_, _, S::Error> {
+                s: self,
+                error: &mut error,
+            })?;
+
+        if let Some(error) = error.into_inner() {
+            return Err(error);
+        }
+
+        Ok(out)
     }
 }
 
